@@ -12,7 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.roundToInt
@@ -178,80 +178,187 @@ private fun UniversalApp(repo: UniversalRepository, theme: String, onTheme: (Str
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DashboardScreen(device: EspDevice?, components: List<DashboardComponent>, state: JSONObject?, busy: Boolean, onAdd: () -> Unit, onToggle: (DashboardComponent, Boolean) -> Unit, onMove: (DashboardComponent, Int) -> Unit, onResize: (DashboardComponent) -> Unit, onRemove: (DashboardComponent) -> Unit) {
-    if (device == null) { EmptyState("Belum ada perangkat", "Tambahkan ESP32 pertama melalui menu Perangkat"); return }
+private fun DashboardScreen(
+    device: EspDevice?,
+    components: List<DashboardComponent>,
+    state: JSONObject?,
+    busy: Boolean,
+    onAdd: () -> Unit,
+    onToggle: (DashboardComponent, Boolean) -> Unit,
+    onMove: (DashboardComponent, Int) -> Unit,
+    onResize: (DashboardComponent) -> Unit,
+    onRemove: (DashboardComponent) -> Unit
+) {
+    if (device == null) {
+        EmptyState("Belum ada perangkat", "Tambahkan ESP32 pertama melalui menu Perangkat")
+        return
+    }
+
     val relays = state?.intArray("channels") ?: List(4) { 0 }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    var editMode by remember(device.id) { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Dashboard", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                Text("Kontrol rumah pintar · ${device.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(device.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FilledTonalButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("Tambah") }
+            FilledTonalButton(onClick = { editMode = !editMode }) {
+                Icon(if (editMode) Icons.Default.Check else Icons.Default.Edit, null)
+                Spacer(Modifier.width(5.dp))
+                Text(if (editMode) "Selesai" else "Atur")
+            }
+            Spacer(Modifier.width(6.dp))
+            FilledIconButton(onClick = onAdd) { Icon(Icons.Default.Add, "Tambah komponen") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("KOMPONEN", "${components.size}", Modifier.weight(1f))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryCard("KOMPONEN", "${components.count { it.enabled }}", Modifier.weight(1f))
             SummaryCard("RELAY AKTIF", "${relays.count { it == 1 }}", Modifier.weight(1f))
         }
-        if (components.isEmpty()) EmptyState("Dashboard masih kosong", "Tekan Tambah untuk memasukkan kontrol atau sensor")
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Capture BoxWithConstraints width before entering FlowRowScope.
-            val dashboardWidth = maxWidth
-            val halfWidth = (dashboardWidth - 10.dp) / 2
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                components.filter { it.enabled }.forEach { c ->
-                    var dragDistance by remember(c.id) { mutableFloatStateOf(0f) }
-                    val cardWidth = if (c.size >= 3) dashboardWidth else halfWidth
-                    Card(
-                        modifier = Modifier.width(cardWidth).animateContentSize().pointerInput(c.id, components.size) {
-                            detectDragGestures(
-                                onDragEnd = { val steps = (dragDistance / 150f).roundToInt(); if (steps != 0) onMove(c, steps); dragDistance = 0f },
-                                onDragCancel = { dragDistance = 0f },
-                                onDrag = { change, amount -> dragDistance += amount.y; change.consume() }
-                            )
-                        },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = if (c.size == 2) 20.dp else 13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                                    Icon(componentIcon(c.type), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(9.dp).size(22.dp))
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(c.title, fontWeight = FontWeight.Bold, maxLines = 2, style = MaterialTheme.typography.titleSmall)
-                                    Text(componentSubtitle(c), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Icon(Icons.Default.DragIndicator, "Geser untuk mengurutkan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            when (c.type) {
-                                "RELAY" -> {
-                                    val on = relays.getOrNull(c.channel - 1) == 1
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(if (on) "MENYALA" else "MATI", color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                                            Text("Kanal ${c.channel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (editMode) {
+            Text(
+                "Tekan dan tahan kartu untuk menggeser. Tombol ukuran mengubah lebar kartu.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (components.none { it.enabled }) {
+            EmptyState("Dashboard masih kosong", "Tekan + untuk menambahkan kontrol atau sensor")
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = 8.dp
+                val cellWidth = (maxWidth - gap * 3) / 4
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = 4,
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap)
+                ) {
+                    components.filter { it.enabled }.forEach { c ->
+                        var dragX by remember(c.id, editMode) { mutableFloatStateOf(0f) }
+                        var dragY by remember(c.id, editMode) { mutableFloatStateOf(0f) }
+                        val span = c.size.coerceIn(1, 4)
+                        val cardWidth = cellWidth * span + gap * (span - 1)
+                        Card(
+                            modifier = Modifier
+                                .width(cardWidth)
+                                .animateContentSize()
+                                .then(
+                                    if (editMode) Modifier.pointerInput(c.id, editMode) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragX = 0f; dragY = 0f },
+                                            onDragEnd = {
+                                                val distance = if (kotlin.math.abs(dragX) > kotlin.math.abs(dragY)) dragX else dragY
+                                                val steps = (distance / 72f).roundToInt()
+                                                if (steps != 0) onMove(c, steps)
+                                                dragX = 0f
+                                                dragY = 0f
+                                            },
+                                            onDragCancel = { dragX = 0f; dragY = 0f },
+                                            onDrag = { change, amount ->
+                                                dragX += amount.x
+                                                dragY += amount.y
+                                                change.consume()
+                                            }
+                                        )
+                                    } else Modifier
+                                ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (editMode) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .72f)
+                                else MaterialTheme.colorScheme.surface
+                            ),
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (editMode) 1.dp else 3.dp),
+                            shape = RoundedCornerShape(17.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    componentIcon(c.type),
+                                    null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                                Text(
+                                    c.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    minLines = 2,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    lineHeight = MaterialTheme.typography.labelSmall.lineHeight
+                                )
+                                if (c.type == "RELAY") {
+                                    val isOn = relays.getOrNull(c.channel - 1) == 1
+                                    Text(
+                                        if (isOn) "ON" else "OFF",
+                                        color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Surface(
+                                        onClick = { if (!editMode && !busy) onToggle(c, !isOn) },
+                                        enabled = !editMode && !busy,
+                                        shape = RoundedCornerShape(50),
+                                        color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Box(
+                                            Modifier.width(38.dp).height(22.dp).padding(3.dp),
+                                            contentAlignment = if (isOn) Alignment.CenterEnd else Alignment.CenterStart
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (isOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            ) {}
                                         }
-                                        Switch(checked = on, enabled = !busy, onCheckedChange = { onToggle(c, it) })
+                                    }
+                                    Text("CH${c.channel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Text(
+                                        when (c.type) {
+                                            "TEMPERATURE", "HUMIDITY", "POWER" -> "Belum ada data"
+                                            else -> "Belum aktif"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (editMode) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = { onResize(c) },
+                                            modifier = Modifier.size(30.dp)
+                                        ) { Icon(Icons.Default.AspectRatio, "Ubah ukuran", modifier = Modifier.size(17.dp)) }
+                                        IconButton(
+                                            onClick = { onRemove(c) },
+                                            modifier = Modifier.size(30.dp)
+                                        ) { Icon(Icons.Default.DeleteOutline, "Hapus", modifier = Modifier.size(17.dp)) }
                                     }
                                 }
-                                "TEMPERATURE", "HUMIDITY", "POWER" -> Text("Menunggu adapter sensor", style = MaterialTheme.typography.bodySmall)
-                                else -> Text("Adapter perangkat belum tersedia", style = MaterialTheme.typography.bodySmall)
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("TATA LETAK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { onResize(c) }) { Icon(Icons.Default.AspectRatio, "Ubah ukuran") }
-                                IconButton(onClick = { onRemove(c) }) { Icon(Icons.Default.DeleteOutline, "Hapus") }
                             }
                         }
                     }
                 }
             }
         }
-        Text("Tip: tahan ikon geser lalu tarik ke atas/bawah. Ikon ukuran mengubah kartu kecil, tinggi, atau lebar.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
