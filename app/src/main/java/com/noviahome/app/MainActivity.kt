@@ -1,6 +1,10 @@
 package com.noviahome.app
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,10 +29,59 @@ import org.json.JSONObject
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private lateinit var connectivityManager: ConnectivityManager
+
+    private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val capabilities = connectivityManager.getNetworkCapabilities(network)
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                // ESP32 AP biasanya tidak menyediakan internet. Paksa trafik aplikasi
+                // tetap melewati Wi-Fi lokal, bukan dialihkan ke data seluler.
+                connectivityManager.bindProcessToNetwork(network)
+            }
+        }
+
+        override fun onLost(network: Network) {
+            bindToAvailableWifi()
+        }
+    }
+
+    private fun bindToAvailableWifi() {
+        val wifiNetwork = connectivityManager.allNetworks.firstOrNull { network ->
+            connectivityManager.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        if (wifiNetwork != null) {
+            connectivityManager.bindProcessToNetwork(wifiNetwork)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            connectivityManager.registerNetworkCallback(request, wifiCallback)
+        }
+        bindToAvailableWifi()
+
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
         setContent { NoviaTheme { NoviaApp(prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1") { prefs.edit().putString("base", it).apply() } } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::connectivityManager.isInitialized) bindToAvailableWifi()
+    }
+
+    override fun onDestroy() {
+        if (::connectivityManager.isInitialized) {
+            runCatching { connectivityManager.unregisterNetworkCallback(wifiCallback) }
+            connectivityManager.bindProcessToNetwork(null)
+        }
+        super.onDestroy()
     }
 }
 
@@ -60,21 +113,7 @@ private fun NoviaApp(initialBase: String, saveBase: (String) -> Unit) {
         catch (e: Exception) { status = "Tidak terhubung"; error = e.message ?: "Gagal menghubungi ESP32" }
         finally { busy = false }
     } }
-    LaunchedEffect(api) {
-        while (true) {
-            if (!busy) {
-                runCatching {
-                    val s = api.state()
-                    state = s
-                    health = runCatching { api.health() }.getOrNull()
-                    status = "Terhubung · ${s.optString("ip", "")}"
-                }.onFailure {
-                    status = "Tidak terhubung"
-                }
-            }
-            delay(4000)
-        }
-    }
+    LaunchedEffect(api) { while (true) { if (!busy) runCatching { val s = api.state(); state = s; health = runCatching { api.health() }.getOrNull(); status = "Terhubung · ${s.optString("ip", "")}" }.onFailure { status = "Tidak terhubung" }; }; delay(4000) } }
 
     Scaffold(topBar = { TopAppBar(title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.Bold); Text("SMART HOME CONTROL", style = MaterialTheme.typography.labelSmall) } }, actions = { IconButton(onClick = { runTask() }) { Icon(Icons.Default.Refresh, "Refresh") } }) }, bottomBar = { NavigationBar {
         listOf("Home", "Otomasi", "WiFi", "Sistem").forEachIndexed { i, label -> NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(when (i) { 0 -> Icons.Default.Home; 1 -> Icons.Default.Schedule; 2 -> Icons.Default.Wifi; else -> Icons.Default.Settings }, label) }, label = { Text(label) }) }
