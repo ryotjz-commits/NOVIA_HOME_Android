@@ -7,11 +7,11 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
 import android.view.View
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -22,269 +22,221 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Locale
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
-    private lateinit var connectivityManager: ConnectivityManager
-
+    private lateinit var cm: ConnectivityManager
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val capabilities = connectivityManager.getNetworkCapabilities(network)
-            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-                // ESP32 AP biasanya tidak menyediakan internet. Paksa trafik aplikasi
-                // tetap melewati Wi-Fi lokal, bukan dialihkan ke data seluler.
-                connectivityManager.bindProcessToNetwork(network)
-            }
+            if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) cm.bindProcessToNetwork(network)
         }
-
-        override fun onLost(network: Network) {
-            bindToAvailableWifi()
-        }
+        override fun onLost(network: Network) { bindWifi() }
     }
-
-    private fun bindToAvailableWifi() {
-        val wifiNetwork = connectivityManager.allNetworks.firstOrNull { network ->
-            connectivityManager.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-        if (wifiNetwork != null) {
-            connectivityManager.bindProcessToNetwork(wifiNetwork)
-        }
+    private fun bindWifi() {
+        val network = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        if (network != null) cm.bindProcessToNetwork(network)
     }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableImmersiveMode()
-        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        runCatching {
-            val request = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-            connectivityManager.registerNetworkCallback(request, wifiCallback)
-        }
-        bindToAvailableWifi()
-
-        val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
-        val savedTheme = prefs.getString("theme", "Ocean Light") ?: "Ocean Light"
-        setContent {
-            var selectedTheme by remember { mutableStateOf(savedTheme) }
-            NoviaTheme(selectedTheme) {
-                NoviaApp(
-                    initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
-                    saveBase = { prefs.edit().putString("base", it).apply() },
-                    selectedTheme = selectedTheme,
-                    onThemeChange = {
-                        selectedTheme = it
-                        prefs.edit().putString("theme", it).apply()
-                    }
-                )
-            }
-        }
-    }
-
-    private fun enableImmersiveMode() {
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            )
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiCallback) }
+        bindWifi()
+        val repo = UniversalRepository(this)
+        setContent { var theme by remember { mutableStateOf(repo.theme()) }; UniversalTheme(theme) { UniversalApp(repo, theme, { theme = it; repo.saveTheme(it) }) } }
     }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) enableImmersiveMode()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::connectivityManager.isInitialized) bindToAvailableWifi()
-    }
-
-    override fun onDestroy() {
-        if (::connectivityManager.isInitialized) {
-            runCatching { connectivityManager.unregisterNetworkCallback(wifiCallback) }
-            connectivityManager.bindProcessToNetwork(null)
-        }
-        super.onDestroy()
-    }
+    override fun onResume() { super.onResume(); if (::cm.isInitialized) bindWifi() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) { @Suppress("DEPRECATION") window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) } }
+    override fun onDestroy() { if (::cm.isInitialized) { runCatching { cm.unregisterNetworkCallback(wifiCallback) }; cm.bindProcessToNetwork(null) }; super.onDestroy() }
 }
 
 @Composable
-private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
-    val colors = when (themeName) {
-        "Midnight" -> darkColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFF9FC5FF),
-            secondary = androidx.compose.ui.graphics.Color(0xFFB8C9E5),
-            background = androidx.compose.ui.graphics.Color(0xFF101827),
-            surface = androidx.compose.ui.graphics.Color(0xFF1B2638)
-        )
-        "Nature" -> lightColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFF52745B),
-            secondary = androidx.compose.ui.graphics.Color(0xFF78927A),
-            background = androidx.compose.ui.graphics.Color(0xFFF1F5EF),
-            surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
-        )
-        "Champagne" -> lightColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFF8A6745),
-            secondary = androidx.compose.ui.graphics.Color(0xFFAA8C6B),
-            background = androidx.compose.ui.graphics.Color(0xFFF7F1E8),
-            surface = androidx.compose.ui.graphics.Color(0xFFFFFCF7)
-        )
-        else -> lightColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFF356B9A),
-            secondary = androidx.compose.ui.graphics.Color(0xFF638BAE),
-            background = androidx.compose.ui.graphics.Color(0xFFF1F6FA),
-            surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
-        )
+private fun UniversalTheme(name: String, content: @Composable () -> Unit) {
+    val scheme = when (name) {
+        "Midnight" -> darkColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF9FC5FF), secondary = androidx.compose.ui.graphics.Color(0xFFB8C9E5), background = androidx.compose.ui.graphics.Color(0xFF101827), surface = androidx.compose.ui.graphics.Color(0xFF1B2638))
+        "Nature" -> lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF52745B), secondary = androidx.compose.ui.graphics.Color(0xFF78927A), background = androidx.compose.ui.graphics.Color(0xFFF1F5EF))
+        "Champagne" -> lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF8A6745), secondary = androidx.compose.ui.graphics.Color(0xFFAA8C6B), background = androidx.compose.ui.graphics.Color(0xFFF7F1E8))
+        else -> lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF356B9A), secondary = androidx.compose.ui.graphics.Color(0xFF638BAE), background = androidx.compose.ui.graphics.Color(0xFFF1F6FA))
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoviaApp(
-    initialBase: String,
-    saveBase: (String) -> Unit,
-    selectedTheme: String,
-    onThemeChange: (String) -> Unit
-) {
-    val context = LocalContext.current
+private fun UniversalApp(repo: UniversalRepository, theme: String, onTheme: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var base by remember { mutableStateOf(initialBase) }
-    var api by remember { mutableStateOf(NoviaApi(base)) }
-    var tab by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf("Belum terhubung") }
+    var devices by remember { mutableStateOf(repo.devices()) }
+    var selectedId by remember { mutableStateOf(devices.firstOrNull()?.id.orEmpty()) }
+    val selected = devices.firstOrNull { it.id == selectedId } ?: devices.firstOrNull()
+    var components by remember(selectedId) { mutableStateOf(if (selectedId.isNotBlank()) repo.components(selectedId) else emptyList()) }
+    var api by remember(selectedId) { mutableStateOf(selected?.let { NoviaApi(it.baseUrl) }) }
+    var state by remember(selectedId) { mutableStateOf<JSONObject?>(null) }
+    var health by remember(selectedId) { mutableStateOf<JSONObject?>(null) }
+    var status by remember(selectedId) { mutableStateOf("Belum terhubung") }
     var error by remember { mutableStateOf("") }
-    var state by remember { mutableStateOf<JSONObject?>(null) }
-    var health by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val names = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")
+    var tab by remember { mutableIntStateOf(0) }
+    var showAddDevice by remember { mutableStateOf(false) }
+    var showAddComponent by remember { mutableStateOf(false) }
 
-    fun runTask(success: (JSONObject) -> Unit = {}) { scope.launch {
-        busy = true; error = ""
-        try { val s = api.state(); state = s; health = runCatching { api.health() }.getOrNull(); status = "Terhubung · ${s.optString("ip", base)}"; success(s) }
-        catch (e: Exception) { status = "Tidak terhubung"; error = e.message ?: "Gagal menghubungi ESP32" }
-        finally { busy = false }
-    } }
-    LaunchedEffect(api) {
+    fun refresh() { val client = api ?: return; scope.launch { try { val s = client.state(); state = s; health = runCatching { client.health() }.getOrNull(); status = "Terhubung · ${s.optString("ip", selected?.baseUrl ?: "")}"; error = "" } catch (e: Exception) { status = "Tidak terhubung"; error = e.message ?: "Gagal menghubungi perangkat" } } }
+    LaunchedEffect(selectedId, api) {
         while (true) {
-            if (!busy) {
-                runCatching {
-                    val s = api.state()
-                    state = s
-                    health = runCatching { api.health() }.getOrNull()
-                    status = "Terhubung · ${s.optString("ip", "")}" 
-                }.onFailure {
-                    status = "Tidak terhubung"
+            val client = api
+            if (client != null && !busy) {
+                runCatching { val s = client.state(); state = s; health = runCatching { client.health() }.getOrNull(); status = "Terhubung · ${s.optString("ip", "")}" }.onFailure { status = "Tidak terhubung" }
+            }
+            delay(4500)
+        }
+    }
+    fun persistComponents(list: List<DashboardComponent>) { components = list; selected?.let { repo.saveComponents(it.id, list) } }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.Bold); Text("UNIVERSAL ESP CONTROLLER", style = MaterialTheme.typography.labelSmall) } }, actions = { IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh") } }) },
+        bottomBar = { NavigationBar { listOf("Dashboard", "Perangkat", "Otomasi", "Jaringan", "Sistem").forEachIndexed { i, label -> NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(when (i) { 0 -> Icons.Default.Dashboard; 1 -> Icons.Default.Devices; 2 -> Icons.Default.Schedule; 3 -> Icons.Default.Wifi; else -> Icons.Default.Settings }, label) }, label = { Text(label) }) } } }
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (selected != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                AssistChip(onClick = { tab = 1 }, label = { Text(selected.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.Memory, null) })
+                Spacer(Modifier.width(8.dp)); Text(status, style = MaterialTheme.typography.labelSmall, color = if (status.startsWith("Terhubung")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, maxLines = 1)
+            }
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            when (tab) {
+                0 -> DashboardScreen(selected, components, state, busy, onAdd = { showAddComponent = true }, onToggle = { component, on ->
+                    val client = api
+                    if (client != null && component.type == "RELAY") scope.launch { busy = true; runCatching { client.setRelay(component.channel, on); state = client.state() }.onFailure { error = it.message ?: "Kontrol gagal" }; busy = false }
+                }, onMove = { component, delta -> val idx = components.indexOfFirst { it.id == component.id }; val to = idx + delta; if (idx >= 0 && to in components.indices) { val list = components.toMutableList(); val item = list.removeAt(idx); list.add(to, item); persistComponents(list) } }, onRemove = { component -> persistComponents(components.filterNot { item -> item.id == component.id }) })
+                1 -> DeviceManagerScreen(devices, selectedId, onSelect = { selectedId = it; tab = 0 }, onAdd = { showAddDevice = true }, onDelete = { id -> if (devices.size > 1) { devices = devices.filterNot { it.id == id }; repo.saveDevices(devices); if (selectedId == id) selectedId = devices.first().id } }, onEdit = { old, name, url -> devices = devices.map { if (it.id == old.id) old.copy(name = name, baseUrl = url) else it }; repo.saveDevices(devices); if (selectedId == old.id) { api = NoviaApi(url); refresh() } })
+                2 -> AutomationScreen(api, state, selected?.name ?: "", busy, { error = it }, { refresh() })
+                3 -> NetworkScreen(api, selected, onSaveAddress = { url -> selected?.let { d -> devices = devices.map { if (it.id == d.id) d.copy(baseUrl = url) else it }; repo.saveDevices(devices); repo.saveLegacyBase(url); api = NoviaApi(url); refresh() } }, onError = { error = it })
+                else -> SettingsScreen(theme, onTheme, health, selected, api, { error = it })
+            }
+        }
+    }
+    if (showAddDevice) AddDeviceDialog(onDismiss = { showAddDevice = false }, onSave = { name, url -> val d = EspDevice(UUID.randomUUID().toString(), name, url); devices = devices + d; repo.saveDevices(devices); selectedId = d.id; showAddDevice = false; tab = 0 })
+    if (showAddComponent && selected != null) AddComponentDialog(onDismiss = { showAddComponent = false }, onSave = { title, type, channel -> persistComponents(components + DashboardComponent(UUID.randomUUID().toString(), selected.id, title, type, channel)); showAddComponent = false })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DashboardScreen(device: EspDevice?, components: List<DashboardComponent>, state: JSONObject?, busy: Boolean, onAdd: () -> Unit, onToggle: (DashboardComponent, Boolean) -> Unit, onMove: (DashboardComponent, Int) -> Unit, onRemove: (DashboardComponent) -> Unit) {
+    if (device == null) { EmptyState("Belum ada perangkat", "Tambahkan ESP32 pertama melalui menu Perangkat") ; return }
+    val relays = state?.intArray("channels") ?: List(4) { 0 }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Dashboard", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(device.name, style = MaterialTheme.typography.bodySmall) }; Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Komponen") } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SummaryCard("Komponen", "${components.size}", Modifier.weight(1f)); SummaryCard("Relay aktif", "${relays.count { it == 1 }}", Modifier.weight(1f)) }
+        if (components.isEmpty()) EmptyState("Dashboard masih kosong", "Tekan Komponen untuk menambahkan kontrol atau sensor")
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = if (maxWidth >= 620.dp) 290.dp else (maxWidth - 10.dp) / 2
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                components.filter { it.enabled }.forEach { c ->
+                    Card(Modifier.width(cardWidth)) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(componentIcon(c.type), null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Column(Modifier.weight(1f)) { Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2); Text(componentSubtitle(c), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                        when (c.type) {
+                            "RELAY" -> { val on = relays.getOrNull(c.channel - 1) == 1; Row(verticalAlignment = Alignment.CenterVertically) { Text(if (on) "ON" else "OFF", color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Switch(checked = on, enabled = !busy, onCheckedChange = { onToggle(c, it) }) } }
+                            "TEMPERATURE", "HUMIDITY", "POWER" -> Text("Menunggu adapter sensor", style = MaterialTheme.typography.bodySmall)
+                            else -> Text("Perlu adapter perangkat", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { IconButton(onClick = { onMove(c, -1) }) { Icon(Icons.Default.KeyboardArrowUp, "Naik") }; IconButton(onClick = { onMove(c, 1) }) { Icon(Icons.Default.KeyboardArrowDown, "Turun") }; IconButton(onClick = { onRemove(c) }) { Icon(Icons.Default.DeleteOutline, "Hapus") } }
+                    } }
                 }
             }
-            delay(4000)
         }
-    }
-
-    Scaffold(topBar = { TopAppBar(title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.Bold); Text("SMART HOME CONTROL", style = MaterialTheme.typography.labelSmall) } }, actions = { IconButton(onClick = { runTask() }) { Icon(Icons.Default.Refresh, "Refresh") } }) }, bottomBar = { NavigationBar {
-        listOf("Home", "Otomasi", "WiFi", "Sistem").forEachIndexed { i, label -> NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(when (i) { 0 -> Icons.Default.Home; 1 -> Icons.Default.Schedule; 2 -> Icons.Default.Wifi; else -> Icons.Default.Settings }, label) }, label = { Text(label) }) }
-    } }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AssistChip(onClick = { runTask() }, label = { Text(status, maxLines = 1) }, leadingIcon = { Icon(if (status.startsWith("Terhubung")) Icons.Default.CheckCircle else Icons.Default.CloudOff, null) })
-                Spacer(Modifier.weight(1f)); Text("${state?.optInt("active", 0) ?: 0}/4 aktif", style = MaterialTheme.typography.labelMedium)
-            }
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-            when (tab) {
-                0 -> HomePage(state, names, busy, onRelay = { ch, on -> scope.launch { busy = true; try { api.setRelay(ch, on); val s = api.state(); state = s; status = "Perintah diterima" } catch (e: Exception) { error = e.message ?: "Perintah gagal" } finally { busy = false } } }, onMode = { m -> scope.launch { try { api.mode(m); state = api.state() } catch (e: Exception) { error = e.message ?: "Gagal mengubah mode" } } })
-                1 -> AutomationPage(state, names, busy, api, scope, onRefresh = { runTask() }, onError = { error = it })
-                2 -> WifiPage(api, base, onBase = { base = it; api = NoviaApi(it); saveBase(it) }, onError = { error = it })
-                else -> SystemPage(api, base, selectedTheme, onThemeChange, onBase = { base = it; api = NoviaApi(it); saveBase(it) }, onError = { error = it })
-            }
-        }
+        Text("Tata letak responsif · urutkan komponen dengan panah", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun HomePage(state: JSONObject?, names: List<String>, busy: Boolean, onRelay: (Int, Boolean) -> Unit, onMode: (String) -> Unit) {
-    val channels = state?.intArray("channels") ?: List(4) { 0 }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Card { Column(Modifier.padding(16.dp)) { Text("Kontrol perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("Kontrol langsung melalui jaringan lokal ESP32.", style = MaterialTheme.typography.bodySmall); Spacer(Modifier.height(12.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("Mode sistem", fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); SingleChoiceSegmentedButtonRow { listOf("MANUAL", "AUTO").forEachIndexed { i, m -> SegmentedButton(selected = state?.optString("mode", "MANUAL") == m, onClick = { onMode(m) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(m) } } } } } } }
-        items(names.size) { i -> Card { Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Lightbulb, null, tint = if (channels[i] == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(names[i], fontWeight = FontWeight.SemiBold); Text(if (channels[i] == 1) "MENYALA" else "MATI", style = MaterialTheme.typography.labelSmall, color = if (channels[i] == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }; Switch(checked = channels[i] == 1, enabled = !busy, onCheckedChange = { onRelay(i + 1, it) }) } } }
-        item { Card { Column(Modifier.padding(16.dp)) { Text("Ringkasan", fontWeight = FontWeight.Bold); Text("WiFi ESP32: ${if (state?.optBoolean("wifi") == true) "Terhubung" else "Tidak terhubung ke router"}"); Text("Blynk: ${if (state?.optBoolean("blynk") == true) "Terhubung" else "Tidak terhubung"}"); Text("IP perangkat: ${state?.optString("ip", "-") ?: "-"}"); Text("AP: ${state?.optString("apSSID", "-") ?: "-"}") } } }
+private fun DeviceManagerScreen(devices: List<EspDevice>, selectedId: String, onSelect: (String) -> Unit, onAdd: () -> Unit, onDelete: (String) -> Unit, onEdit: (EspDevice, String, String) -> Unit) {
+    var editing by remember { mutableStateOf<EspDevice?>(null) }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Device Manager", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("Tambah") } }
+        Text("Setiap ESP memiliki alamat, status, dan dashboard masing-masing.", style = MaterialTheme.typography.bodySmall)
+        devices.forEach { d -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (d.id == selectedId) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) { Column(Modifier.padding(14.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Memory, null); Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Text(d.baseUrl, style = MaterialTheme.typography.bodySmall); Text(if (d.protocol == "NOVIA_REST") "NOVIA REST adapter" else d.protocol, style = MaterialTheme.typography.labelSmall) }; if (d.id == selectedId) Icon(Icons.Default.CheckCircle, "Aktif") }; Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) { TextButton(onClick = { onSelect(d.id) }) { Text("Gunakan") }; TextButton(onClick = { editing = d }) { Text("Edit") }; if (devices.size > 1) TextButton(onClick = { onDelete(d.id) }) { Text("Hapus", color = MaterialTheme.colorScheme.error) } } } } }
     }
+    editing?.let { d -> AddDeviceDialog(initialName = d.name, initialUrl = d.baseUrl, title = "Edit perangkat", onDismiss = { editing = null }, onSave = { n, u -> onEdit(d, n, u); editing = null }) }
 }
 
 @Composable
-private fun AutomationPage(state: JSONObject?, names: List<String>, busy: Boolean, api: NoviaApi, scope: kotlinx.coroutines.CoroutineScope, onRefresh: () -> Unit, onError: (String) -> Unit) {
-    var channel by remember { mutableIntStateOf(1) }; var minutes by remember { mutableStateOf("30") }
-    var enabled by remember { mutableStateOf(false) }; var onTime by remember { mutableStateOf("07:00") }; var offTime by remember { mutableStateOf("22:00") }
-    val enabledList = state?.boolArray("scheduleEnabled") ?: List(4) { false }
-    val onList = state?.intArray("scheduleOn") ?: List(4) { 0 }; val offList = state?.intArray("scheduleOff") ?: List(4) { 0 }
+private fun AddDeviceDialog(initialName: String = "", initialUrl: String = "http://192.168.4.1", title: String = "Tambah perangkat ESP", onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var name by remember { mutableStateOf(initialName) }; var url by remember { mutableStateOf(initialUrl) }; var protocol by remember { mutableStateOf("NOVIA_REST") }; var invalid by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Nama perangkat") }, singleLine = true); OutlinedTextField(url, { url = it }, label = { Text("Alamat dasar / URL") }, singleLine = true); Text("Adapter protokol"); Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(protocol == "NOVIA_REST", { protocol = "NOVIA_REST" }); Text("NOVIA REST") }; Text("Adapter lain akan ditambahkan pada tahap protokol modular.", style = MaterialTheme.typography.bodySmall); if (invalid) Text("Nama dan alamat URL http(s) wajib diisi.", color = MaterialTheme.colorScheme.error) } }, confirmButton = { TextButton(onClick = { val u = url.trim().trimEnd('/'); if (name.isBlank() || !(u.startsWith("http://") || u.startsWith("https://"))) invalid = true else onSave(name.trim(), u) }) { Text("Simpan") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } })
+}
+
+@Composable
+private fun AddComponentDialog(onDismiss: () -> Unit, onSave: (String, String, Int) -> Unit) {
+    var name by remember { mutableStateOf("") }; var type by remember { mutableStateOf("RELAY") }; var channel by remember { mutableIntStateOf(1) }; var expanded by remember { mutableStateOf(false) }; var invalid by remember { mutableStateOf(false) }
+    val types = listOf("RELAY", "TEMPERATURE", "HUMIDITY", "DIMMER", "POWER", "SERVO", "MOTOR", "GENERIC")
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Tambah komponen dashboard") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Nama komponen") }, singleLine = true); Box { OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Jenis: ${typeLabel(type)}"); Spacer(Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }; DropdownMenu(expanded, { expanded = false }) { types.forEach { DropdownMenuItem(text = { Text(typeLabel(it)) }, onClick = { type = it; expanded = false }) } } }; if (type == "RELAY") { Text("Kanal relay firmware"); Row { (1..4).forEach { n -> FilterChip(selected = channel == n, onClick = { channel = n }, label = { Text("CH$n") }, modifier = Modifier.padding(end = 4.dp)) } } }; if (invalid) Text("Nama komponen wajib diisi.", color = MaterialTheme.colorScheme.error) } }, confirmButton = { TextButton(onClick = { if (name.isBlank()) invalid = true else onSave(name.trim(), type, channel) }) { Text("Tambahkan") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } })
+}
+
+@Composable
+private fun AutomationScreen(api: NoviaApi?, state: JSONObject?, deviceName: String, busy: Boolean, onError: (String) -> Unit, onRefresh: () -> Unit) {
+    val scope = rememberCoroutineScope(); var channel by remember { mutableIntStateOf(1) }; var minutes by remember { mutableStateOf("30") }; var enabled by remember { mutableStateOf(false) }; var onTime by remember { mutableStateOf("07:00") }; var offTime by remember { mutableStateOf("22:00") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Timer relay", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { ChannelPicker(channel, names) { channel = it }; OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Durasi (menit, 0 = batal)") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { scope.launch { runCatching { api.timer(channel, minutes.toIntOrNull() ?: 0); onRefresh() }.onFailure { onError(it.message ?: "Timer gagal") } } }, enabled = !busy) { Text("Simpan timer") }; Text("Sisa timer: ${state?.intArray("timers")?.getOrNull(channel - 1) ?: 0} detik") } }
-        Text("Jadwal harian", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { ChannelPicker(channel, names) { channel = it; enabled = enabledList[it - 1]; onTime = minuteText(onList[it - 1]); offTime = minuteText(offList[it - 1]) }; Row(verticalAlignment = Alignment.CenterVertically) { Text("Aktifkan jadwal"); Spacer(Modifier.weight(1f)); Switch(enabled, { enabled = it }) }; OutlinedTextField(onTime, { onTime = it }, label = { Text("Jam ON (HH:mm)") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(offTime, { offTime = it }, label = { Text("Jam OFF (HH:mm)") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { val a = parseMinute(onTime); val b = parseMinute(offTime); if (a == null || b == null || a == b) onError("Format waktu harus HH:mm dan jam ON/OFF berbeda") else scope.launch { runCatching { api.schedule(channel, enabled, a, b); onRefresh() }.onFailure { onError(it.message ?: "Jadwal gagal") } } }) { Text("Simpan jadwal") }; Text("Jadwal tersimpan: ${if (enabledList[channel - 1]) "Aktif" else "Nonaktif"} · ${minuteText(onList[channel - 1])} – ${minuteText(offList[channel - 1])}") } }
-        Text("Mode AUTO menjalankan jadwal berdasarkan waktu ESP32. Sinkronisasi waktu mengikuti NTP firmware.", style = MaterialTheme.typography.bodySmall)
+        Text("Otomasi · $deviceName", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Timer relay", fontWeight = FontWeight.Bold); ChannelSelector(channel) { channel = it }; OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Durasi menit (0 = batal)") }, modifier = Modifier.fillMaxWidth()); Button(enabled = api != null && !busy, onClick = { scope.launch { runCatching { api!!.timer(channel, minutes.toIntOrNull() ?: 0); onRefresh() }.onFailure { onError(it.message ?: "Timer gagal") } } }) { Text("Simpan timer") }; Text("Sisa: ${state?.intArray("timers")?.getOrNull(channel - 1) ?: 0} detik") } }
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Jadwal harian", fontWeight = FontWeight.Bold); ChannelSelector(channel) { channel = it }; Row(verticalAlignment = Alignment.CenterVertically) { Text("Jadwal aktif"); Spacer(Modifier.weight(1f)); Switch(enabled, { enabled = it }) }; OutlinedTextField(onTime, { onTime = it }, label = { Text("Jam ON (HH:mm)") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(offTime, { offTime = it }, label = { Text("Jam OFF (HH:mm)") }, modifier = Modifier.fillMaxWidth()); Button(enabled = api != null && !busy, onClick = { val a = parseMinute(onTime); val b = parseMinute(offTime); if (a == null || b == null || a == b) onError("Format jam tidak valid") else scope.launch { runCatching { api!!.schedule(channel, enabled, a, b); onRefresh() }.onFailure { onError(it.message ?: "Jadwal gagal") } } }) { Text("Simpan jadwal") }; Text("Jadwal tersimpan: ${state?.boolArray("scheduleEnabled")?.getOrNull(channel - 1) == true}") } }
+        Text("Fitur timer dan jadwal memakai endpoint firmware NOVIA HOME. Adapter perangkat lain dapat menyediakan otomasi sendiri.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
-private fun ChannelPicker(value: Int, names: List<String>, onChange: (Int) -> Unit) { var expanded by remember { mutableStateOf(false) }; Box { OutlinedButton(onClick = { expanded = true }) { Text(names[value - 1]); Icon(Icons.Default.ArrowDropDown, null) }; DropdownMenu(expanded, { expanded = false }) { names.forEachIndexed { i, n -> DropdownMenuItem(text = { Text(n) }, onClick = { onChange(i + 1); expanded = false }) } } } }
+private fun ChannelSelector(value: Int, onChange: (Int) -> Unit) { Row { (1..4).forEach { n -> FilterChip(selected = value == n, onClick = { onChange(n) }, label = { Text("CH$n") }, modifier = Modifier.padding(end = 5.dp)) } } }
 
 @Composable
-private fun WifiPage(api: NoviaApi, initialBase: String, onBase: (String) -> Unit, onError: (String) -> Unit) {
-    var base by remember(initialBase) { mutableStateOf(initialBase) }; var ssid by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var apSsid by remember { mutableStateOf("") }; var apPass by remember { mutableStateOf("") }; var scan by remember { mutableStateOf("") }; var info by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+private fun NetworkScreen(api: NoviaApi?, device: EspDevice?, onSaveAddress: (String) -> Unit, onError: (String) -> Unit) {
+    val scope = rememberCoroutineScope(); var address by remember(device?.id) { mutableStateOf(device?.baseUrl ?: "") }; var ssid by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var apName by remember { mutableStateOf("") }; var apPassword by remember { mutableStateOf("") }; var info by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Koneksi ESP32", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(base, { base = it }, label = { Text("Alamat ESP32 (contoh http://192.168.4.1)") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { onBase(base) }) { Text("Gunakan alamat ini") }; Text("Mode AP default: 192.168.4.1. Untuk mode router, masukkan IP STA ESP32.", style = MaterialTheme.typography.bodySmall) } }
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("WiFi router (STA)", fontWeight = FontWeight.Bold); OutlinedTextField(ssid, { ssid = it }, label = { Text("Nama WiFi / SSID") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(pass, { pass = it }, label = { Text("Password (kosong untuk jaringan terbuka)") }, modifier = Modifier.fillMaxWidth()); Button(enabled = !busy, onClick = { busy = true; kotlinx.coroutines.MainScope().launch { runCatching { api.saveWifi(ssid, pass).optString("message") }.onSuccess { info = it }.onFailure { onError(it.message ?: "Gagal menyimpan WiFi") }; busy = false } }) { Text("Simpan WiFi router") }; OutlinedButton(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.forgetWifi().optString("message") }.onSuccess { info = it }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Hapus konfigurasi router") } } }
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Pemindai jaringan", fontWeight = FontWeight.Bold); Button(onClick = { kotlinx.coroutines.MainScope().launch { try { api.scanStart(); var result = JSONObject().put("scanning", true); repeat(35) { delay(1000); result = api.scanStatus(); if (!result.optBoolean("scanning")) return@repeat }; val arr = result.optJSONArray("networks"); scan = buildString { if (arr == null || arr.length() == 0) append("Tidak ada jaringan ditemukan") else for (i in 0 until arr.length()) { val n = arr.getJSONObject(i); append("${n.optString("ssid", "(hidden)")} · ${n.optInt("rssi")} dBm · CH ${n.optInt("channel")}\n") } } } catch (e: Exception) { onError(e.message ?: "Scan gagal") } } }) { Text("Pindai WiFi sekitar") }; Text(scan, style = MaterialTheme.typography.bodySmall) } }
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Konfigurasi Access Point", fontWeight = FontWeight.Bold); OutlinedTextField(apSsid, { apSsid = it }, label = { Text("Nama AP baru") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(apPass, { apPass = it }, label = { Text("Password AP (8–63 karakter)") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.saveAp(apSsid, apPass).optString("message") }.onSuccess { info = "$it · Sambungkan ulang HP ke AP baru." }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Simpan AP & restart ESP32") } } }
+        Text("Jaringan perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Alamat ESP", fontWeight = FontWeight.Bold); OutlinedTextField(address, { address = it }, label = { Text("http://alamat-esp") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { if (address.startsWith("http://") || address.startsWith("https://")) onSaveAddress(address.trim().trimEnd('/')) else onError("Alamat harus diawali http:// atau https://") }) { Text("Simpan alamat") } } }
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("WiFi router (STA)", fontWeight = FontWeight.Bold); OutlinedTextField(ssid, { ssid = it }, label = { Text("SSID") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(password, { password = it }, label = { Text("Password WiFi") }, modifier = Modifier.fillMaxWidth()); Button(enabled = api != null && !busy, onClick = { scope.launch { busy = true; runCatching { api!!.saveWifi(ssid, password).optString("message", "Konfigurasi dikirim") }.onSuccess { info = it }.onFailure { onError(it.message ?: "Gagal") }; busy = false } }) { Text("Simpan WiFi") }; OutlinedButton(enabled = api != null && !busy, onClick = { scope.launch { runCatching { api!!.forgetWifi().optString("message", "Konfigurasi dihapus") }.onSuccess { info = it }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Lupakan WiFi") } } }
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Access Point ESP", fontWeight = FontWeight.Bold); OutlinedTextField(apName, { apName = it }, label = { Text("Nama AP baru") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(apPassword, { apPassword = it }, label = { Text("Password AP (8–63 karakter)") }, modifier = Modifier.fillMaxWidth()); Button(enabled = api != null && !busy, onClick = { if (apPassword.length !in 8..63) onError("Password AP harus 8–63 karakter") else scope.launch { runCatching { api!!.saveAp(apName, apPassword).optString("message", "AP disimpan") }.onSuccess { info = "$it · sambungkan ulang ke AP baru" }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Simpan AP") } } }
         if (info.isNotBlank()) Text(info, color = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
-private fun SystemPage(api: NoviaApi, initialBase: String, selectedTheme: String, onThemeChange: (String) -> Unit, onBase: (String) -> Unit, onError: (String) -> Unit) {
-    var deviceName by remember { mutableStateOf("NOVIA HOME") }; var mac by remember { mutableStateOf("-") }; var health by remember { mutableStateOf<JSONObject?>(null) }; var templateId by remember { mutableStateOf("") }; var templateName by remember { mutableStateOf("") }; var token by remember { mutableStateOf("") }; var blynk by remember { mutableStateOf<JSONObject?>(null) }; var msg by remember { mutableStateOf("") }
-    LaunchedEffect(api) { runCatching { val d = api.deviceConfig(); deviceName = d.optString("name", "NOVIA HOME"); mac = d.optString("mac", "-"); health = api.health(); blynk = api.blynkConfig(); templateId = blynk?.optString("templateId", "") ?: ""; templateName = blynk?.optString("templateName", "") ?: "" } }
+private fun SettingsScreen(theme: String, onTheme: (String) -> Unit, health: JSONObject?, device: EspDevice?, api: NoviaApi?, onError: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var templateId by remember { mutableStateOf("") }
+    var templateName by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var blynkStatus by remember { mutableStateOf("Memuat konfigurasi…") }
+    LaunchedEffect(api) {
+        if (api != null) runCatching { val cfg = api.blynkConfig(); templateId = cfg.optString("templateId", ""); templateName = cfg.optString("templateName", ""); blynkStatus = if (cfg.optBoolean("connected")) "Terhubung" else if (cfg.optBoolean("configured")) "Terkonfigurasi · belum online" else "Belum dikonfigurasi" }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Tema aplikasi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Pilih tampilan NOVIA HOME")
-                listOf("Ocean Light", "Midnight", "Nature", "Champagne").forEach { theme ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = selectedTheme == theme,
-                            onClick = { onThemeChange(theme) }
-                        )
-                        Text(theme, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        Text("Identitas perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Nama perangkat") }, modifier = Modifier.fillMaxWidth()); Text("MAC: $mac"); Button(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.saveDevice(deviceName); msg = "Nama perangkat disimpan" }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Simpan nama") } } }
-        Text("Monitoring", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("Chip: ${health?.optString("chipModel", "-")}"); Text("IP: ${health?.optString("ip", "-")}"); Text("RSSI: ${health?.optInt("rssi", 0)} dBm"); Text("Klien AP: ${health?.optInt("apClients", 0)}"); Text("Heap bebas: ${health?.optInt("freeHeap", 0)} byte"); Text("Uptime: ${health?.optLong("uptimeSeconds", 0)} detik"); Text("WiFi: ${health?.optBoolean("wifiConnected", false)} · Blynk: ${health?.optBoolean("blynkConnected", false)}") } }
+        Text("Tampilan", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card { Column(Modifier.padding(12.dp)) { listOf("Ocean Light", "Midnight", "Nature", "Champagne").forEach { Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(theme == it, { onTheme(it) }); Text(it) } } } }
+        Text("Informasi perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { Text("${device?.name ?: "-"}", fontWeight = FontWeight.Bold); Text("URL: ${device?.baseUrl ?: "-"}"); Text("Protokol: ${device?.protocol ?: "-"}"); Divider(); Text("Chip: ${health?.optString("chipModel", "Belum tersedia")}"); Text("IP: ${health?.optString("ip", "-")}"); Text("RSSI: ${health?.optInt("rssi", 0)} dBm"); Text("Heap bebas: ${health?.optInt("freeHeap", 0)} byte"); Text("Klien AP: ${health?.optInt("apClients", 0)}"); Text("Uptime: ${health?.optLong("uptimeSeconds", 0)} detik") } }
         Text("Blynk IoT", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Status: ${if (blynk?.optBoolean("connected") == true) "Terhubung" else "Tidak terhubung"} · ${if (blynk?.optBoolean("configured") == true) "Terkonfigurasi" else "Belum dikonfigurasi"}"); OutlinedTextField(templateId, { templateId = it }, label = { Text("Template ID") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(templateName, { templateName = it }, label = { Text("Template Name") }, modifier = Modifier.fillMaxWidth()); OutlinedTextField(token, { token = it }, label = { Text("Device Auth Token") }, modifier = Modifier.fillMaxWidth()); Button(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.saveBlynk(templateId, templateName, token); msg = "Konfigurasi Blynk disimpan"; blynk = api.blynkConfig() }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Simpan konfigurasi Blynk") }; OutlinedButton(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.clearBlynk(); msg = "Konfigurasi Blynk dihapus"; blynk = api.blynkConfig() }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Hapus konfigurasi Blynk") } } }
-        if (msg.isNotBlank()) Text(msg, color = MaterialTheme.colorScheme.primary)
-        Text("NOVIA HOME Native · v1.0.0 · Android 10+", style = MaterialTheme.typography.labelSmall)
+        Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Status: $blynkStatus", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(templateId, { templateId = it }, label = { Text("Blynk Template ID") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(templateName, { templateName = it }, label = { Text("Blynk Template Name") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(token, { token = it }, label = { Text("Device Auth Token") }, modifier = Modifier.fillMaxWidth())
+            Button(enabled = api != null, onClick = { scope.launch { runCatching { api!!.saveBlynk(templateId, templateName, token); val cfg = api!!.blynkConfig(); blynkStatus = if (cfg.optBoolean("configured")) "Terkonfigurasi" else "Belum dikonfigurasi" }.onFailure { onError(it.message ?: "Gagal menyimpan Blynk") } } }) { Text("Simpan konfigurasi Blynk") }
+            OutlinedButton(enabled = api != null, onClick = { scope.launch { runCatching { api!!.clearBlynk(); templateId = ""; templateName = ""; token = ""; blynkStatus = "Belum dikonfigurasi" }.onFailure { onError(it.message ?: "Gagal menghapus Blynk") } } }) { Text("Hapus konfigurasi Blynk") }
+            Text("Konfigurasi disimpan pada ESP yang sedang dipilih. Setiap ESP memiliki token dan Template Blynk sendiri.", style = MaterialTheme.typography.bodySmall)
+        } }
+        Text("NOVIA HOME Universal · Android 10+", style = MaterialTheme.typography.labelSmall)
     }
 }
 
+@Composable
+private fun SummaryCard(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(14.dp)) { Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text(label, style = MaterialTheme.typography.labelSmall) } } }
+@Composable
+private fun EmptyState(title: String, subtitle: String) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.AddToHomeScreen, null, tint = MaterialTheme.colorScheme.primary); Text(title, fontWeight = FontWeight.Bold); Text(subtitle, style = MaterialTheme.typography.bodySmall) } } }
+private fun componentIcon(type: String) = when (type) { "RELAY" -> Icons.Default.ToggleOn; "TEMPERATURE" -> Icons.Default.Thermostat; "HUMIDITY" -> Icons.Default.WaterDrop; "POWER" -> Icons.Default.ElectricBolt; "DIMMER" -> Icons.Default.LightMode; "SERVO" -> Icons.Default.Settings; "MOTOR" -> Icons.Default.RotateRight; else -> Icons.Default.Extension }
+private fun componentSubtitle(c: DashboardComponent) = when (c.type) { "RELAY" -> "Relay · CH${c.channel}"; "TEMPERATURE" -> "Sensor suhu"; "HUMIDITY" -> "Sensor kelembapan"; "POWER" -> "Monitoring daya"; else -> typeLabel(c.type) }
+private fun typeLabel(type: String) = when (type) { "RELAY" -> "Relay / Saklar"; "TEMPERATURE" -> "Suhu"; "HUMIDITY" -> "Kelembapan"; "DIMMER" -> "Dimmer"; "POWER" -> "Monitoring daya"; "SERVO" -> "Servo"; "MOTOR" -> "Motor"; else -> "Komponen umum" }
 private fun parseMinute(value: String): Int? = runCatching { val p = value.split(":"); if (p.size != 2) return null; val h = p[0].toInt(); val m = p[1].toInt(); if (h !in 0..23 || m !in 0..59) null else h * 60 + m }.getOrNull()
-private fun minuteText(value: Int): String = String.format(Locale.US, "%02d:%02d", value / 60, value % 60)
