@@ -178,7 +178,6 @@ private fun UniversalApp(repo: UniversalRepository, theme: String, onTheme: (Str
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardScreen(
     device: EspDevice?,
