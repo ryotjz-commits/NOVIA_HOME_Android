@@ -196,11 +196,13 @@ private fun DashboardScreen(device: EspDevice?, components: List<DashboardCompon
         }
         if (components.isEmpty()) EmptyState("Dashboard masih kosong", "Tekan Tambah untuk memasukkan kontrol atau sensor")
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val halfWidth = (maxWidth - 10.dp) / 2
+            // Capture BoxWithConstraints width before entering FlowRowScope.
+            val dashboardWidth = maxWidth
+            val halfWidth = (dashboardWidth - 10.dp) / 2
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 components.filter { it.enabled }.forEach { c ->
                     var dragDistance by remember(c.id) { mutableFloatStateOf(0f) }
-                    val cardWidth = if (c.size >= 3) maxWidth else halfWidth
+                    val cardWidth = if (c.size >= 3) dashboardWidth else halfWidth
                     Card(
                         modifier = Modifier.width(cardWidth).animateContentSize().pointerInput(c.id, components.size) {
                             detectDragGestures(
