@@ -60,7 +60,21 @@ private fun NoviaApp(initialBase: String, saveBase: (String) -> Unit) {
         catch (e: Exception) { status = "Tidak terhubung"; error = e.message ?: "Gagal menghubungi ESP32" }
         finally { busy = false }
     } }
-    LaunchedEffect(api) { while (true) { if (!busy) runCatching { val s = api.state(); state = s; health = runCatching { api.health() }.getOrNull(); status = "Terhubung · ${s.optString("ip", "")}" }.onFailure { status = "Tidak terhubung" }; }; delay(4000) } }
+    LaunchedEffect(api) {
+        while (true) {
+            if (!busy) {
+                runCatching {
+                    val s = api.state()
+                    state = s
+                    health = runCatching { api.health() }.getOrNull()
+                    status = "Terhubung · ${s.optString("ip", "")}"
+                }.onFailure {
+                    status = "Tidak terhubung"
+                }
+            }
+            delay(4000)
+        }
+    }
 
     Scaffold(topBar = { TopAppBar(title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.Bold); Text("SMART HOME CONTROL", style = MaterialTheme.typography.labelSmall) } }, actions = { IconButton(onClick = { runTask() }) { Icon(Icons.Default.Refresh, "Refresh") } }) }, bottomBar = { NavigationBar {
         listOf("Home", "Otomasi", "WiFi", "Sistem").forEachIndexed { i, label -> NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(when (i) { 0 -> Icons.Default.Home; 1 -> Icons.Default.Schedule; 2 -> Icons.Default.Wifi; else -> Icons.Default.Settings }, label) }, label = { Text(label) }) }
