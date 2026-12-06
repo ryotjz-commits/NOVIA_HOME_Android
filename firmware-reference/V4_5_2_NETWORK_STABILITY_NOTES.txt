@@ -1,0 +1,18 @@
+NOVIA HOME V4.5.2 — NETWORK / LOCAL CONTROL STABILITY
+=====================================================
+
+Perubahan pada V4.5.1:
+1. Relay lokal melalui dashboard AP tetap independen dari koneksi router dan Blynk.
+2. WiFi STA reconnect menggunakan exponential backoff 5/10/20/40/60 detik.
+3. WiFi.setAutoReconnect(false) mencegah retry internal bertabrakan dengan retry manager firmware.
+4. WiFi.setSleep(false) mengutamakan latensi; konsumsi daya meningkat sedikit.
+5. Scanner asynchronous kini diselesaikan/cache dari loop(), tidak bergantung pada browser terus polling.
+6. Polling scanner di dashboard melakukan retry saat AP sementara terputus akibat perpindahan kanal.
+7. Durasi scan per kanal diturunkan menjadi 120 ms untuk mempersingkat gangguan radio.
+8. Koreksi dokumentasi pin/jenis relay: ACTIVE LOW GPIO23/22/21/19; tombol GPIO32/33/25/26.
+
+BATASAN / PENGUJIAN
+- ESP32 memiliki satu radio 2,4 GHz. Saat scan semua kanal, AP dapat jeda singkat; ini batasan radio, bukan bug yang dapat dihapus seluruhnya.
+- Dalam mode AP-only, tombol fisik dan dashboard lokal tetap dapat mengontrol relay. Router internet dan Blynk tidak tersedia sampai STA tersambung.
+- Belum dapat mengklaim kompilasi hardware: Arduino-ESP32 core dan versi library Blynk yang persis belum disediakan. Uji compile dan uji lapangan tetap wajib.
+- Pin relay aktif LOW. Pastikan modul relay benar-benar cocok dengan logika ini sebelum menyalakan beban. Gunakan isolasi dan prosedur keselamatan listrik PLN.

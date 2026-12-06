@@ -1,0 +1,27 @@
+NOVIA HOME V4.5.1 — STABILITY PATCH
+===================================
+
+Based on the uploaded NOVIA_HOME_V4_5_Blynk_universal project.
+
+Changes:
+1. Blynk reconnect now uses capped exponential backoff (5s, 10s, 20s, 40s,
+   then 60s) after failed attempts. This reduces repeated connection pressure
+   during router/cloud outages.
+2. Blynk.run() remains serviced whenever the Blynk session is connected;
+   successful connection resets retry backoff.
+3. Timer and schedule API numeric fields now reject non-digit input instead
+   of relying on String::toInt(), which silently converts malformed strings
+   such as "abc" to 0. This prevents malformed timer requests from being
+   interpreted as timer cancellation or a valid zero value.
+4. Reconfiguring or clearing Blynk credentials resets reconnect backoff.
+
+Important limits:
+- This is a source-level review and patch. It has NOT been compiled against
+  your exact Arduino-ESP32 core, Blynk library version, and board package,
+  because those build dependencies are not present in this environment.
+- Hardware relay timing, Wi-Fi roaming/interference, and cloud latency still
+  require testing on the actual ESP32.
+- Keep relay supply isolation and mains wiring safety practices. Do not work
+  on 220V wiring while energized.
+- The dashboard uses local HTTP access. Devices on the same home LAN may be
+  able to access it; use a trusted LAN and strong Wi-Fi/AP passwords.

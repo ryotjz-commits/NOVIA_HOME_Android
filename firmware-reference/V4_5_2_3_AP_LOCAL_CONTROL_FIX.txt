@@ -1,0 +1,19 @@
+NOVIA HOME V4.5.2.3 - AP LOCAL CONTROL FIX
+
+Perbaikan utama:
+1. Status online untuk tombol relay kini berdasarkan keberhasilan komunikasi langsung dengan API lokal ESP32 (/api/state), bukan status WiFi STA atau Blynk Cloud.
+2. Saat HP terhubung ke NOVIA AP dan router mati, dashboard tetap mengaktifkan tombol relay selama API lokal ESP32 dapat dijangkau.
+3. Menghapus pemeriksaan navigator.onLine sebagai penghalang perintah lokal. Browser/Android dapat menandai AP tanpa internet sebagai offline walaupun koneksi lokal ke ESP32 masih berfungsi.
+4. Saat API lokal benar-benar gagal dijangkau, tombol kembali dinonaktifkan untuk mencegah perintah yang tidak terkirim.
+5. Pesan status kini membedakan AP lokal, jaringan router, dan Blynk Cloud.
+
+Hardware target: ESP32 DevKit V1, relay ACTIVE LOW, GPIO sesuai konfigurasi V4.5.2.
+
+Pengujian yang harus dilakukan di perangkat:
+- Hubungkan HP ke SSID NOVIA HOME.
+- Matikan router/internet.
+- Buka dashboard melalui http://192.168.4.1/.
+- Pastikan status perangkat menunjukkan AP lokal dan tombol 4 relay aktif.
+- Uji ON/OFF dan pastikan status berubah setelah polling /api/state.
+
+Catatan: patch sumber telah diperiksa secara statis. Kompilasi perangkat keras perlu dikonfirmasi dengan toolchain/library yang sama di sisi pengguna.
