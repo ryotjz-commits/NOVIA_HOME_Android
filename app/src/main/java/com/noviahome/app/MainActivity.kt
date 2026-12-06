@@ -6,6 +6,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
+import android.view.View
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -58,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveMode()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         runCatching {
             val request = NetworkRequest.Builder()
@@ -68,7 +71,38 @@ class MainActivity : ComponentActivity() {
         bindToAvailableWifi()
 
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
-        setContent { NoviaTheme { NoviaApp(prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1") { prefs.edit().putString("base", it).apply() } } }
+        val savedTheme = prefs.getString("theme", "Ocean Light") ?: "Ocean Light"
+        setContent {
+            var selectedTheme by remember { mutableStateOf(savedTheme) }
+            NoviaTheme(selectedTheme) {
+                NoviaApp(
+                    initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
+                    saveBase = { prefs.edit().putString("base", it).apply() },
+                    selectedTheme = selectedTheme,
+                    onThemeChange = {
+                        selectedTheme = it
+                        prefs.edit().putString("theme", it).apply()
+                    }
+                )
+            }
+        }
+    }
+
+    private fun enableImmersiveMode() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
     }
 
     override fun onResume() {
@@ -86,15 +120,44 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NoviaTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val colors = if (dark) darkColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF9BC7AE), secondary = androidx.compose.ui.graphics.Color(0xFFB5CCBF)) else lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF426B58), secondary = androidx.compose.ui.graphics.Color(0xFF637D6D), background = androidx.compose.ui.graphics.Color(0xFFF5F6F3), surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF))
+private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
+    val colors = when (themeName) {
+        "Midnight" -> darkColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF9FC5FF),
+            secondary = androidx.compose.ui.graphics.Color(0xFFB8C9E5),
+            background = androidx.compose.ui.graphics.Color(0xFF101827),
+            surface = androidx.compose.ui.graphics.Color(0xFF1B2638)
+        )
+        "Nature" -> lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF52745B),
+            secondary = androidx.compose.ui.graphics.Color(0xFF78927A),
+            background = androidx.compose.ui.graphics.Color(0xFFF1F5EF),
+            surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+        )
+        "Champagne" -> lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF8A6745),
+            secondary = androidx.compose.ui.graphics.Color(0xFFAA8C6B),
+            background = androidx.compose.ui.graphics.Color(0xFFF7F1E8),
+            surface = androidx.compose.ui.graphics.Color(0xFFFFFCF7)
+        )
+        else -> lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF356B9A),
+            secondary = androidx.compose.ui.graphics.Color(0xFF638BAE),
+            background = androidx.compose.ui.graphics.Color(0xFFF1F6FA),
+            surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+        )
+    }
     MaterialTheme(colorScheme = colors, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoviaApp(initialBase: String, saveBase: (String) -> Unit) {
+private fun NoviaApp(
+    initialBase: String,
+    saveBase: (String) -> Unit,
+    selectedTheme: String,
+    onThemeChange: (String) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var base by remember { mutableStateOf(initialBase) }
@@ -142,7 +205,7 @@ private fun NoviaApp(initialBase: String, saveBase: (String) -> Unit) {
                 0 -> HomePage(state, names, busy, onRelay = { ch, on -> scope.launch { busy = true; try { api.setRelay(ch, on); val s = api.state(); state = s; status = "Perintah diterima" } catch (e: Exception) { error = e.message ?: "Perintah gagal" } finally { busy = false } } }, onMode = { m -> scope.launch { try { api.mode(m); state = api.state() } catch (e: Exception) { error = e.message ?: "Gagal mengubah mode" } } })
                 1 -> AutomationPage(state, names, busy, api, scope, onRefresh = { runTask() }, onError = { error = it })
                 2 -> WifiPage(api, base, onBase = { base = it; api = NoviaApi(it); saveBase(it) }, onError = { error = it })
-                else -> SystemPage(api, base, onBase = { base = it; api = NoviaApi(it); saveBase(it) }, onError = { error = it })
+                else -> SystemPage(api, base, selectedTheme, onThemeChange, onBase = { base = it; api = NoviaApi(it); saveBase(it) }, onError = { error = it })
             }
         }
     }
@@ -190,10 +253,28 @@ private fun WifiPage(api: NoviaApi, initialBase: String, onBase: (String) -> Uni
 }
 
 @Composable
-private fun SystemPage(api: NoviaApi, initialBase: String, onBase: (String) -> Unit, onError: (String) -> Unit) {
+private fun SystemPage(api: NoviaApi, initialBase: String, selectedTheme: String, onThemeChange: (String) -> Unit, onBase: (String) -> Unit, onError: (String) -> Unit) {
     var deviceName by remember { mutableStateOf("NOVIA HOME") }; var mac by remember { mutableStateOf("-") }; var health by remember { mutableStateOf<JSONObject?>(null) }; var templateId by remember { mutableStateOf("") }; var templateName by remember { mutableStateOf("") }; var token by remember { mutableStateOf("") }; var blynk by remember { mutableStateOf<JSONObject?>(null) }; var msg by remember { mutableStateOf("") }
     LaunchedEffect(api) { runCatching { val d = api.deviceConfig(); deviceName = d.optString("name", "NOVIA HOME"); mac = d.optString("mac", "-"); health = api.health(); blynk = api.blynkConfig(); templateId = blynk?.optString("templateId", "") ?: ""; templateName = blynk?.optString("templateName", "") ?: "" } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Tema aplikasi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Pilih tampilan NOVIA HOME")
+                listOf("Ocean Light", "Midnight", "Nature", "Champagne").forEach { theme ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedTheme == theme,
+                            onClick = { onThemeChange(theme) }
+                        )
+                        Text(theme, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
         Text("Identitas perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Nama perangkat") }, modifier = Modifier.fillMaxWidth()); Text("MAC: $mac"); Button(onClick = { kotlinx.coroutines.MainScope().launch { runCatching { api.saveDevice(deviceName); msg = "Nama perangkat disimpan" }.onFailure { onError(it.message ?: "Gagal") } } }) { Text("Simpan nama") } } }
         Text("Monitoring", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
