@@ -9,11 +9,15 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,11 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.Locale
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -65,7 +67,7 @@ private fun UniversalTheme(name: String, content: @Composable () -> Unit) {
         "Champagne" -> lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF8A6745), secondary = androidx.compose.ui.graphics.Color(0xFFAA8C6B), background = androidx.compose.ui.graphics.Color(0xFFF7F1E8))
         else -> lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF356B9A), secondary = androidx.compose.ui.graphics.Color(0xFF638BAE), background = androidx.compose.ui.graphics.Color(0xFFF1F6FA))
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme, shapes = Shapes(small = RoundedCornerShape(16.dp), medium = RoundedCornerShape(22.dp), large = RoundedCornerShape(28.dp)), content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,25 +100,76 @@ private fun UniversalApp(repo: UniversalRepository, theme: String, onTheme: (Str
     }
     fun persistComponents(list: List<DashboardComponent>) { components = list; selected?.let { repo.saveComponents(it.id, list) } }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.Bold); Text("UNIVERSAL ESP CONTROLLER", style = MaterialTheme.typography.labelSmall) } }, actions = { IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh") } }) },
-        bottomBar = { NavigationBar { listOf("Dashboard", "Perangkat", "Otomasi", "Jaringan", "Sistem").forEachIndexed { i, label -> NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(when (i) { 0 -> Icons.Default.Dashboard; 1 -> Icons.Default.Devices; 2 -> Icons.Default.Schedule; 3 -> Icons.Default.Wifi; else -> Icons.Default.Settings }, label) }, label = { Text(label) }) } } }
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (selected != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                AssistChip(onClick = { tab = 1 }, label = { Text(selected.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.Memory, null) })
-                Spacer(Modifier.width(8.dp)); Text(status, style = MaterialTheme.typography.labelSmall, color = if (status.startsWith("Terhubung")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, maxLines = 1)
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val navItems = listOf("Dashboard", "Perangkat", "Otomasi", "Jaringan", "Sistem")
+    val navIcons = listOf(Icons.Default.Dashboard, Icons.Default.Devices, Icons.Default.Schedule, Icons.Default.Wifi, Icons.Default.Settings)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Icon(Icons.Default.Home, null, modifier = Modifier.padding(14.dp).size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                            Text("SMART HOME CONTROL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    Text("MENU UTAMA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+                    navItems.forEachIndexed { i, label ->
+                        NavigationDrawerItem(
+                            label = { Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal) },
+                            selected = tab == i,
+                            onClick = { tab = i; scope.launch { drawerState.close() } },
+                            icon = { Icon(navIcons[i], null) },
+                            modifier = Modifier.padding(vertical = 3.dp)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (selected != null) {
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Memory, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(selected.name, fontWeight = FontWeight.SemiBold)
+                                Text(selected.baseUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
             }
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-            when (tab) {
-                0 -> DashboardScreen(selected, components, state, busy, onAdd = { showAddComponent = true }, onToggle = { component, on ->
-                    val client = api
-                    if (client != null && component.type == "RELAY") scope.launch { busy = true; runCatching { client.setRelay(component.channel, on); state = client.state() }.onFailure { error = it.message ?: "Kontrol gagal" }; busy = false }
-                }, onMove = { component, delta -> val idx = components.indexOfFirst { it.id == component.id }; val to = idx + delta; if (idx >= 0 && to in components.indices) { val list = components.toMutableList(); val item = list.removeAt(idx); list.add(to, item); persistComponents(list) } }, onRemove = { component -> persistComponents(components.filterNot { item -> item.id == component.id }) })
-                1 -> DeviceManagerScreen(devices, selectedId, onSelect = { selectedId = it; tab = 0 }, onAdd = { showAddDevice = true }, onDelete = { id -> if (devices.size > 1) { devices = devices.filterNot { it.id == id }; repo.saveDevices(devices); if (selectedId == id) selectedId = devices.first().id } }, onEdit = { old, name, url -> devices = devices.map { if (it.id == old.id) old.copy(name = name, baseUrl = url) else it }; repo.saveDevices(devices); if (selectedId == old.id) { api = NoviaApi(url); refresh() } })
-                2 -> AutomationScreen(api, state, selected?.name ?: "", busy, { error = it }, { refresh() })
-                3 -> NetworkScreen(api, selected, onSaveAddress = { url -> selected?.let { d -> devices = devices.map { if (it.id == d.id) d.copy(baseUrl = url) else it }; repo.saveDevices(devices); repo.saveLegacyBase(url); api = NoviaApi(url); refresh() } }, onError = { error = it })
-                else -> SettingsScreen(theme, onTheme, health, selected, api, { error = it })
+        }
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Icon(Icons.Default.Menu, "Buka menu") } },
+                    title = { Column { Text("NOVIA HOME", fontWeight = FontWeight.ExtraBold); Text("UNIVERSAL ESP CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    actions = { IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh") } }
+                )
+            }
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                if (selected != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(onClick = { tab = 1 }, label = { Text(selected.name, maxLines = 1) }, leadingIcon = { Icon(Icons.Default.Memory, null) })
+                    Spacer(Modifier.width(8.dp)); Text(status, style = MaterialTheme.typography.labelSmall, color = if (status.startsWith("Terhubung")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, maxLines = 1)
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                when (tab) {
+                    0 -> DashboardScreen(selected, components, state, busy, onAdd = { showAddComponent = true }, onToggle = { component, on ->
+                        val client = api
+                        if (client != null && component.type == "RELAY") scope.launch { busy = true; runCatching { client.setRelay(component.channel, on); state = client.state() }.onFailure { error = it.message ?: "Kontrol gagal" }; busy = false }
+                    }, onMove = { component, delta -> val idx = components.indexOfFirst { it.id == component.id }; val to = (idx + delta).coerceIn(0, components.lastIndex); if (idx >= 0 && to in components.indices) { val list = components.toMutableList(); val item = list.removeAt(idx); list.add(to, item); persistComponents(list) } }, onResize = { component -> persistComponents(components.map { if (it.id == component.id) it.copy(size = if (it.size >= 3) 1 else it.size + 1) else it }) }, onRemove = { component -> persistComponents(components.filterNot { item -> item.id == component.id }) })
+                    1 -> DeviceManagerScreen(devices, selectedId, onSelect = { selectedId = it; tab = 0 }, onAdd = { showAddDevice = true }, onDelete = { id -> if (devices.size > 1) { devices = devices.filterNot { it.id == id }; repo.saveDevices(devices); if (selectedId == id) selectedId = devices.first().id } }, onEdit = { old, name, url -> devices = devices.map { if (it.id == old.id) old.copy(name = name, baseUrl = url) else it }; repo.saveDevices(devices); if (selectedId == old.id) { api = NoviaApi(url); refresh() } })
+                    2 -> AutomationScreen(api, state, selected?.name ?: "", busy, { error = it }, { refresh() })
+                    3 -> NetworkScreen(api, selected, onSaveAddress = { url -> selected?.let { d -> devices = devices.map { if (it.id == d.id) d.copy(baseUrl = url) else it }; repo.saveDevices(devices); repo.saveLegacyBase(url); api = NoviaApi(url); refresh() } }, onError = { error = it })
+                    else -> SettingsScreen(theme, onTheme, health, selected, api, { error = it })
+                }
             }
         }
     }
@@ -126,30 +179,77 @@ private fun UniversalApp(repo: UniversalRepository, theme: String, onTheme: (Str
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DashboardScreen(device: EspDevice?, components: List<DashboardComponent>, state: JSONObject?, busy: Boolean, onAdd: () -> Unit, onToggle: (DashboardComponent, Boolean) -> Unit, onMove: (DashboardComponent, Int) -> Unit, onRemove: (DashboardComponent) -> Unit) {
-    if (device == null) { EmptyState("Belum ada perangkat", "Tambahkan ESP32 pertama melalui menu Perangkat") ; return }
+private fun DashboardScreen(device: EspDevice?, components: List<DashboardComponent>, state: JSONObject?, busy: Boolean, onAdd: () -> Unit, onToggle: (DashboardComponent, Boolean) -> Unit, onMove: (DashboardComponent, Int) -> Unit, onResize: (DashboardComponent) -> Unit, onRemove: (DashboardComponent) -> Unit) {
+    if (device == null) { EmptyState("Belum ada perangkat", "Tambahkan ESP32 pertama melalui menu Perangkat"); return }
     val relays = state?.intArray("channels") ?: List(4) { 0 }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Dashboard", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text(device.name, style = MaterialTheme.typography.bodySmall) }; Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Komponen") } }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SummaryCard("Komponen", "${components.size}", Modifier.weight(1f)); SummaryCard("Relay aktif", "${relays.count { it == 1 }}", Modifier.weight(1f)) }
-        if (components.isEmpty()) EmptyState("Dashboard masih kosong", "Tekan Komponen untuk menambahkan kontrol atau sensor")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Dashboard", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Kontrol rumah pintar · ${device.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FilledTonalButton(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("Tambah") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("KOMPONEN", "${components.size}", Modifier.weight(1f))
+            SummaryCard("RELAY AKTIF", "${relays.count { it == 1 }}", Modifier.weight(1f))
+        }
+        if (components.isEmpty()) EmptyState("Dashboard masih kosong", "Tekan Tambah untuk memasukkan kontrol atau sensor")
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cardWidth = if (maxWidth >= 620.dp) 290.dp else (maxWidth - 10.dp) / 2
+            val halfWidth = (maxWidth - 10.dp) / 2
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 components.filter { it.enabled }.forEach { c ->
-                    Card(Modifier.width(cardWidth)) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { Icon(componentIcon(c.type), null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(6.dp)); Column(Modifier.weight(1f)) { Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2); Text(componentSubtitle(c), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-                        when (c.type) {
-                            "RELAY" -> { val on = relays.getOrNull(c.channel - 1) == 1; Row(verticalAlignment = Alignment.CenterVertically) { Text(if (on) "ON" else "OFF", color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); Switch(checked = on, enabled = !busy, onCheckedChange = { onToggle(c, it) }) } }
-                            "TEMPERATURE", "HUMIDITY", "POWER" -> Text("Menunggu adapter sensor", style = MaterialTheme.typography.bodySmall)
-                            else -> Text("Perlu adapter perangkat", style = MaterialTheme.typography.bodySmall)
+                    var dragDistance by remember(c.id) { mutableFloatStateOf(0f) }
+                    val cardWidth = if (c.size >= 3) maxWidth else halfWidth
+                    Card(
+                        modifier = Modifier.width(cardWidth).animateContentSize().pointerInput(c.id, components.size) {
+                            detectDragGestures(
+                                onDragEnd = { val steps = (dragDistance / 150f).roundToInt(); if (steps != 0) onMove(c, steps); dragDistance = 0f },
+                                onDragCancel = { dragDistance = 0f },
+                                onDrag = { change, amount -> dragDistance += amount.y; change.consume() }
+                            )
+                        },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = if (c.size == 2) 20.dp else 13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                    Icon(componentIcon(c.type), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(9.dp).size(22.dp))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.title, fontWeight = FontWeight.Bold, maxLines = 2, style = MaterialTheme.typography.titleSmall)
+                                    Text(componentSubtitle(c), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(Icons.Default.DragIndicator, "Geser untuk mengurutkan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            when (c.type) {
+                                "RELAY" -> {
+                                    val on = relays.getOrNull(c.channel - 1) == 1
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(if (on) "MENYALA" else "MATI", color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                            Text("Kanal ${c.channel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(checked = on, enabled = !busy, onCheckedChange = { onToggle(c, it) })
+                                    }
+                                }
+                                "TEMPERATURE", "HUMIDITY", "POWER" -> Text("Menunggu adapter sensor", style = MaterialTheme.typography.bodySmall)
+                                else -> Text("Adapter perangkat belum tersedia", style = MaterialTheme.typography.bodySmall)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("TATA LETAK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { onResize(c) }) { Icon(Icons.Default.AspectRatio, "Ubah ukuran") }
+                                IconButton(onClick = { onRemove(c) }) { Icon(Icons.Default.DeleteOutline, "Hapus") }
+                            }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { IconButton(onClick = { onMove(c, -1) }) { Icon(Icons.Default.KeyboardArrowUp, "Naik") }; IconButton(onClick = { onMove(c, 1) }) { Icon(Icons.Default.KeyboardArrowDown, "Turun") }; IconButton(onClick = { onRemove(c) }) { Icon(Icons.Default.DeleteOutline, "Hapus") } }
-                    } }
+                    }
                 }
             }
         }
-        Text("Tata letak responsif · urutkan komponen dengan panah", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Tip: tahan ikon geser lalu tarik ke atas/bawah. Ikon ukuran mengubah kartu kecil, tinggi, atau lebar.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

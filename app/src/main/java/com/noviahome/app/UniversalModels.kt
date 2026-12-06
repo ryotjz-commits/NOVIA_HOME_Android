@@ -20,7 +20,8 @@ data class DashboardComponent(
     val type: String,
     val channel: Int = 1,
     val unit: String = "",
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val size: Int = 1
 )
 
 class UniversalRepository(private val context: Context) {
@@ -65,14 +66,14 @@ class UniversalRepository(private val context: Context) {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                DashboardComponent(o.optString("id"), deviceId, o.optString("title"), o.optString("type"), o.optInt("channel", 1), o.optString("unit"), o.optBoolean("enabled", true))
+                DashboardComponent(o.optString("id"), deviceId, o.optString("title"), o.optString("type"), o.optInt("channel", 1), o.optString("unit"), o.optBoolean("enabled", true), o.optInt("size", 1))
             }
         }.getOrDefault(emptyList())
     }
 
     fun saveComponents(deviceId: String, items: List<DashboardComponent>) {
         val arr = JSONArray()
-        items.forEach { c -> arr.put(JSONObject().put("id", c.id).put("title", c.title).put("type", c.type).put("channel", c.channel).put("unit", c.unit).put("enabled", c.enabled)) }
+        items.forEach { c -> arr.put(JSONObject().put("id", c.id).put("title", c.title).put("type", c.type).put("channel", c.channel).put("unit", c.unit).put("enabled", c.enabled).put("size", c.size)) }
         prefs.edit().putString("components_$deviceId", arr.toString()).apply()
     }
 
