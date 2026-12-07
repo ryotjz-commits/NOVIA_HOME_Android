@@ -85,13 +85,13 @@ fun SidebarToggleButton(
     ) {
         IconButton(
             onClick = onToggle,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(36.dp)
         ) {
             Icon(
                 imageVector = if (isOpen) Icons.Outlined.Close else Icons.Outlined.Menu,
                 contentDescription = if (isOpen) "Tutup Sidebar" else "Buka Sidebar",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
