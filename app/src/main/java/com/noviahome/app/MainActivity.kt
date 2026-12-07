@@ -497,6 +497,12 @@ private fun NoviaApp(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Navigasi utama berada di kiri agar mudah dijangkau dengan ibu jari.
+                    SidebarToggleButton(
+                        isOpen = isSidebarOpen,
+                        onToggle = { isSidebarOpen = !isSidebarOpen }
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -518,9 +524,7 @@ private fun NoviaApp(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    SidebarToggleButton(isOpen = isSidebarOpen, onToggle = { isSidebarOpen = !isSidebarOpen })
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface,
