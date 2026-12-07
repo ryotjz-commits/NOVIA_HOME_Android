@@ -11,8 +11,8 @@ android {
         applicationId = "com.noviahome.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.1.4"
+        versionCode = 9
+        versionName = "2.1.5"
     }
     buildFeatures { compose = true }
     compileOptions {
