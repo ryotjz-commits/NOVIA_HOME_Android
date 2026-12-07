@@ -184,7 +184,8 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
         val universalRepository = UniversalRepository(this)
         val savedTheme = prefs.getString("theme", "Midnight") ?: "Midnight"
-        val savedFontScale = (prefs.getFloat("font_scale", 0.90f)).coerceIn(0.80f, 1.15f)
+        val savedFontScale = (prefs.getFloat("font_scale", 1.00f)).coerceIn(0.90f, 1.30f)
+        val savedHeaderScale = (prefs.getFloat("header_scale", 1.00f)).coerceIn(0.90f, 1.30f)
         val savedCompactDensity = prefs.getBoolean("compact_density", true)
         val defaultNames = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")
         val initialNames = List(4) { idx ->
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var selectedTheme by remember { mutableStateOf(savedTheme) }
             var fontScale by remember { mutableFloatStateOf(savedFontScale) }
+            var headerScale by remember { mutableFloatStateOf(savedHeaderScale) }
             var compactDensity by remember { mutableStateOf(savedCompactDensity) }
             val channelNames = remember {
                 mutableStateListOf<String>().apply { addAll(initialNames) }
@@ -201,7 +203,8 @@ class MainActivity : ComponentActivity() {
 
             NoviaTheme(
                 themeName = selectedTheme,
-                fontScale = fontScale
+                fontScale = fontScale,
+                headerScale = headerScale
             ) {
                 NoviaApp(
                     initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
@@ -214,9 +217,15 @@ class MainActivity : ComponentActivity() {
                     },
                     fontScale = fontScale,
                     onFontScaleChange = {
-                        val clamped = it.coerceIn(0.80f, 1.15f)
+                        val clamped = it.coerceIn(0.90f, 1.30f)
                         fontScale = clamped
                         prefs.edit().putFloat("font_scale", clamped).apply()
+                    },
+                    headerScale = headerScale,
+                    onHeaderScaleChange = {
+                        val clamped = it.coerceIn(0.90f, 1.30f)
+                        headerScale = clamped
+                        prefs.edit().putFloat("header_scale", clamped).apply()
                     },
                     compactDensity = compactDensity,
                     onCompactDensityChange = {
@@ -272,19 +281,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun buildDynamicTypography(scale: Float): Typography {
-    fun s(baseSp: Float) = (baseSp * scale).sp
+private fun buildDynamicTypography(bodyScale: Float, headerScale: Float): Typography {
+    fun b(baseSp: Float) = (baseSp * bodyScale).sp
+    fun h(baseSp: Float) = (baseSp * headerScale).sp
     return Typography(
-        headlineSmall = TextStyle(fontSize = s(17.0f), fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
-        titleLarge = TextStyle(fontSize = s(15.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
-        titleMedium = TextStyle(fontSize = s(13.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-        titleSmall = TextStyle(fontSize = s(11.5f), fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = s(12.0f), fontWeight = FontWeight.Normal, lineHeight = s(15.5f)),
-        bodyMedium = TextStyle(fontSize = s(11.0f), fontWeight = FontWeight.Normal, lineHeight = s(14.5f)),
-        bodySmall = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.Normal, lineHeight = s(13.5f)),
-        labelLarge = TextStyle(fontSize = s(10.5f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp),
-        labelMedium = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-        labelSmall = TextStyle(fontSize = s(8.8f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.55.sp)
+        headlineSmall = TextStyle(fontSize = h(20f), fontWeight = FontWeight.Bold, letterSpacing = 0.15.sp, lineHeight = h(25f)),
+        titleLarge = TextStyle(fontSize = h(18f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp, lineHeight = h(23f)),
+        titleMedium = TextStyle(fontSize = h(16f), fontWeight = FontWeight.SemiBold, lineHeight = h(21f)),
+        titleSmall = TextStyle(fontSize = h(14f), fontWeight = FontWeight.SemiBold, lineHeight = h(18f)),
+        bodyLarge = TextStyle(fontSize = b(15f), fontWeight = FontWeight.Normal, lineHeight = b(21f)),
+        bodyMedium = TextStyle(fontSize = b(14f), fontWeight = FontWeight.Normal, lineHeight = b(19f)),
+        bodySmall = TextStyle(fontSize = b(12f), fontWeight = FontWeight.Normal, lineHeight = b(16f)),
+        labelLarge = TextStyle(fontSize = b(13f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.15.sp),
+        labelMedium = TextStyle(fontSize = b(12f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.15.sp),
+        labelSmall = TextStyle(fontSize = b(11f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp)
     )
 }
 
@@ -292,6 +302,7 @@ private fun buildDynamicTypography(scale: Float): Typography {
 private fun NoviaTheme(
     themeName: String,
     fontScale: Float,
+    headerScale: Float,
     content: @Composable () -> Unit
 ) {
     val colors = when (themeName) {
@@ -358,7 +369,7 @@ private fun NoviaTheme(
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = remember(fontScale) { buildDynamicTypography(fontScale) },
+        typography = remember(fontScale, headerScale) { buildDynamicTypography(fontScale, headerScale) },
         content = content
     )
 }
@@ -385,6 +396,8 @@ private fun NoviaApp(
     onThemeChange: (String) -> Unit,
     fontScale: Float,
     onFontScaleChange: (Float) -> Unit,
+    headerScale: Float,
+    onHeaderScaleChange: (Float) -> Unit,
     compactDensity: Boolean,
     onCompactDensityChange: (Boolean) -> Unit,
     channelNames: List<String>,
@@ -409,6 +422,7 @@ private fun NoviaApp(
     var health by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastCommandAt by remember { mutableLongStateOf(0L) }
+    var lastHealthAt by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(currentRoute) {
         val cloudActive = currentRoute == NavRoute.CLOUD
@@ -463,7 +477,10 @@ private fun NoviaApp(
                     val s = api.state()
                     if (System.currentTimeMillis() - lastCommandAt > 1600L) {
                         state = s
-                        health = runCatching { api.health() }.getOrNull()
+                        if (health == null || System.currentTimeMillis() - lastHealthAt >= 30_000L) {
+                            health = runCatching { api.health() }.getOrNull()
+                            lastHealthAt = System.currentTimeMillis()
+                        }
                         isConnected = true
                         status = "Terhubung · ${s.optString("ip", base.removePrefix("https://").removePrefix("http://"))}"
                     }
@@ -474,7 +491,7 @@ private fun NoviaApp(
                     }
                 }
             }
-            delay(4000)
+            delay(5000)
         }
     }
 
@@ -491,7 +508,7 @@ private fun NoviaApp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -535,7 +552,7 @@ private fun NoviaApp(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 runTask()
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
@@ -700,6 +717,8 @@ private fun NoviaApp(
                             onThemeChange = onThemeChange,
                             fontScale = fontScale,
                             onFontScaleChange = onFontScaleChange,
+                            headerScale = headerScale,
+                            onHeaderScaleChange = onHeaderScaleChange,
                             compactDensity = compactDensity,
                             onCompactDensityChange = onCompactDensityChange
                         )
@@ -1416,14 +1435,16 @@ private fun UiConfigPage(
     onThemeChange: (String) -> Unit,
     fontScale: Float,
     onFontScaleChange: (Float) -> Unit,
+    headerScale: Float,
+    onHeaderScaleChange: (Float) -> Unit,
     compactDensity: Boolean,
     onCompactDensityChange: (Boolean) -> Unit
 ) {
     val themes = listOf("Midnight", "Slate", "Ocean Light", "Nature", "Champagne")
     val presets = listOf(
-        Pair("Mini (0.82x)", 0.82f),
-        Pair("Compact (0.90x)", 0.90f),
-        Pair("Normal (1.00x)", 1.00f)
+        Pair("Normal (1.00x)", 1.00f),
+        Pair("Nyaman (1.10x)", 1.10f),
+        Pair("Besar (1.20x)", 1.20f)
     )
 
     Column(
@@ -1536,7 +1557,7 @@ private fun UiConfigPage(
             Slider(
                 value = fontScale,
                 onValueChange = onFontScaleChange,
-                valueRange = 0.80f..1.15f,
+                valueRange = 0.90f..1.30f,
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary
@@ -1547,6 +1568,17 @@ private fun UiConfigPage(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("UKURAN HEADER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("${(headerScale * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(value = headerScale, onValueChange = onHeaderScaleChange, valueRange = 0.90f..1.30f,
+                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary))
+            Text("Mengatur judul halaman dan judul kartu secara terpisah dari teks isi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Contoh header NOVIA HOME", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         }
 
         PremiumCard {
