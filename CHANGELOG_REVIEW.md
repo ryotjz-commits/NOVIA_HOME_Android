@@ -24,3 +24,10 @@ The supplied firmware's `requireLocalClient()` checks whether the TCP peer is in
 - A standalone Kotlin parse attempt found no syntax/"expecting" errors, but cannot resolve Android/Compose dependencies.
 - Full Gradle/Android build was not run because Gradle and Android SDK are not installed in this execution environment.
 - No live ESP32, HTTPS certificate, Cloudflare Tunnel, or API gateway was available for runtime tests.
+
+
+## NOVIA HOME 2.1.4 — UI/UX refinement
+- Memindahkan tombol hamburger ke sisi kiri header agar navigasi lebih mudah dijangkau.
+- Memperbesar area sentuh tombol menu menjadi 36dp dan ikon menjadi 18dp.
+- Mempertahankan sidebar dari sisi kiri, animasi buka/tutup, serta perilaku menutup otomatis setelah memilih menu.
+- Tidak mengubah jalur API, autentikasi Cloud, relay, timer, maupun schedule dari versi 2.1.3.
