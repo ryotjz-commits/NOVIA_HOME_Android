@@ -1036,7 +1036,7 @@ private fun CloudPage(
                                 isOn = channels[index],
                                 timerSeconds = 0,
                                 usageSeconds = 0,
-                                tileHeight = 166.dp,
+                                tileHeight = 175.dp,
                                 enabled = !loading && deviceOnline,
                                 onToggle = {
                                     val nextValue = !channels[index]
