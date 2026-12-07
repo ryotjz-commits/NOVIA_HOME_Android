@@ -564,49 +564,54 @@ private fun NoviaApp(
                         onToggle = { isSidebarOpen = !isSidebarOpen }
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "NOVIA · ${currentRoute.title.uppercase()}",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            ConnectionBadge(connected = isConnected)
+                    Surface(
+                        shape = RoundedCornerShape(15.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("N", color = MaterialTheme.colorScheme.onPrimary,
+                                fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                         Text(
-                            text = "$status  •  ${state?.optInt("active", 0) ?: 0}/4 Aktif",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (currentRoute == NavRoute.HOME) "NOVIA HOME" else "NOVIA ${currentRoute.title.uppercase()}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("SMART CONTROL", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.4.sp)
+                            Spacer(Modifier.width(6.dp))
+                            ConnectionBadge(connected = isConnected)
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        IconButton(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                runTask()
-                            },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Refresh",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .rotate(refreshRotation)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable {
+                                val next = if (selectedTheme in listOf("Midnight", "Slate")) "Ocean Light" else "Midnight"
+                                onThemeChange(next)
+                            }.padding(horizontal = 10.dp, vertical = 10.dp)) {
+                            Icon(Icons.Outlined.Palette, contentDescription = "Ganti tema",
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (selectedTheme in listOf("Midnight", "Slate")) "DARK" else "LIGHT",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
+                    }
+                    Spacer(modifier = Modifier.width(5.dp))
+                    IconButton(onClick = { runTask() }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh",
+                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.rotate(refreshRotation))
                     }
                 }
 
@@ -1168,13 +1173,28 @@ private fun HomePage(
     val activeCount = channels.count { it == 1 }
     val currentMode = state?.optString("mode", "MANUAL") ?: "MANUAL"
     val timeSynced = state?.optBoolean("timeSynced", false) == true
-    val tileHeight = if (compactDensity) 84.dp else 98.dp
-    val gridHeight = if (compactDensity) 176.dp else 204.dp
+    val tileHeight = if (compactDensity) 146.dp else 166.dp
+    val gridHeight = if (compactDensity) 304.dp else 344.dp
 
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            HomeHeroBanner(activeCount = activeCount)
+        }
+        item {
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("KONTROL RUANGAN", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary, letterSpacing = 1.8.sp)
+                    Text("Perangkat", style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                Text("${names.size} PERANGKAT", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1272,8 +1292,8 @@ private fun HomePage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(gridHeight),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 userScrollEnabled = false
             ) {
                 items(names.size) { i ->
@@ -1320,6 +1340,53 @@ private fun HomePage(
 }
 
 @Composable
+private fun HomeHeroBanner(activeCount: Int) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(224.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+    ) {
+        Box {
+            Box(Modifier.fillMaxSize().background(
+                Brush.linearGradient(listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f),
+                    MaterialTheme.colorScheme.surface
+                ))))
+            Icon(Icons.Outlined.Home, contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(170.dp))
+            Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text("NOVIA HOME · SMART LIVING", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary, letterSpacing = 2.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Rumahku", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 34.sp),
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Text("Semua perangkat rumah dalam satu kendali.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                        .padding(horizontal = 13.dp, vertical = 9.dp)) {
+                    Icon(Icons.Outlined.DeveloperBoard, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text("ESP32", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text("$activeCount / 4 AKTIF", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MiniStatChip(
     modifier: Modifier = Modifier,
     label: String,
@@ -1360,117 +1427,55 @@ private fun SmoothRelayTile(
     enabled: Boolean,
     onToggle: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-        label = "tileScale"
-    )
-    val cardBg by animateColorAsState(
-        targetValue = if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
-        else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(220),
-        label = "tileBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-        else MaterialTheme.colorScheme.outline,
-        animationSpec = tween(220),
-        label = "tileBorder"
-    )
-
     val deviceIcon = when {
         name.contains("kipas", true) || name.contains("ac", true) || channelIndex == 4 -> Icons.Outlined.AcUnit
+        name.contains("depan", true) -> Icons.Outlined.Bolt
         else -> Icons.Outlined.Lightbulb
     }
-
-    val subStatus = when {
-        timerSeconds > 0 -> "Timer · ${formatDuration(timerSeconds.toLong())}"
-        usageSeconds > 0 -> "CH $channelIndex · ${formatDuration(usageSeconds.toLong())}"
-        else -> "CH $channelIndex · ${if (isOn) "Aktif" else "Siaga"}"
+    val iconTint = when (channelIndex) {
+        1 -> Color(0xFFB58B32)
+        2 -> Color(0xFF527DAF)
+        3 -> Color(0xFF8061B5)
+        else -> Color(0xFF299C9A)
     }
-
+    val iconBg = when (channelIndex) {
+        1 -> Color(0xFFFFF0C5)
+        2 -> Color(0xFFDCE9FF)
+        3 -> Color(0xFFEBDDFF)
+        else -> Color(0xFFD8F3F0)
+    }
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(tileHeight)
-            .scale(scale)
-            .clip(RoundedCornerShape(11.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = onToggle
-            ),
-        shape = RoundedCornerShape(11.dp),
-        color = cardBg,
-        border = BorderStroke(1.dp, borderColor)
+        modifier = Modifier.fillMaxWidth().height(tileHeight),
+        shape = RoundedCornerShape(25.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = deviceIcon,
-                        contentDescription = null,
-                        tint = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
-                    )
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(58.dp).clip(RoundedCornerShape(20.dp)).background(iconBg),
+                    contentAlignment = Alignment.Center) {
+                    Icon(deviceIcon, contentDescription = null, tint = iconTint, modifier = Modifier.size(30.dp))
                 }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(
-                            if (isOn) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (isOn) "ON" else "OFF",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isOn) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Switch(checked = isOn, onCheckedChange = { onToggle() }, enabled = enabled,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White,
+                        checkedTrackColor = Color(0xFF2FB58F)))
             }
-
-            Column {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("VIRTUAL PIN ${channelIndex - 1}", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("GPIO ${listOf(23, 22, 21, 19).getOrElse(channelIndex - 1) { 0 }}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Text(if (timerSeconds > 0) "TIMER · ${formatDuration(timerSeconds.toLong())}" else if (isOn) "ON" else "OFF",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isOn) Color(0xFF269A78) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                            .background(if (isOn) Color(0x1F2FB58F) else MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 5.dp))
+                }
             }
         }
     }
