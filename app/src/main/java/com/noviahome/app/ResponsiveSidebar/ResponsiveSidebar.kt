@@ -175,9 +175,14 @@ fun ResponsiveNavigationSidebar(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (activeDevice.isRemoteHttps) "HTTPS" else "LOKAL",
+                                    text = when {
+                                        activeRouteKey == "CLOUD" -> "CLOUD"
+                                        activeDevice.isRemoteHttps -> "HTTPS"
+                                        else -> "LOKAL"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (activeDevice.isRemoteHttps) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                                    color = if (activeRouteKey == "CLOUD" || activeDevice.isRemoteHttps)
+                                        MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -358,8 +363,11 @@ fun ResponsiveNavigationSidebar(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (activeDevice.isRemoteHttps) "Mode Cloud / HTTPS Aktif"
-                            else "Mode Jaringan Lokal",
+                            text = when {
+                                activeRouteKey == "CLOUD" -> "Mode Cloud Remote Aktif"
+                                activeDevice.isRemoteHttps -> "Mode HTTPS Remote Aktif"
+                                else -> "Mode Jaringan Lokal"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
