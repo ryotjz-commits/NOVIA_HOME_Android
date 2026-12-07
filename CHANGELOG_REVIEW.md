@@ -31,3 +31,12 @@ The supplied firmware's `requireLocalClient()` checks whether the TCP peer is in
 - Memperbesar area sentuh tombol menu menjadi 36dp dan ikon menjadi 18dp.
 - Mempertahankan sidebar dari sisi kiri, animasi buka/tutup, serta perilaku menutup otomatis setelah memilih menu.
 - Tidak mengubah jalur API, autentikasi Cloud, relay, timer, maupun schedule dari versi 2.1.3.
+
+
+## 2.2.0 — Mobile UI/UX and stability
+- Improved default typography and separated header/body font scaling.
+- Added persistent 90–130% fine adjustment for header and body text.
+- Preserved five selectable coordinated color themes and compact/comfortable card density.
+- Increased top-bar spacing and refresh touch target.
+- Slowed background polling and rate-limited health diagnostics to reduce network/API load.
+- Gradle build not executed in the current environment; see UI_UX_2.2.0_NOTES.md.
