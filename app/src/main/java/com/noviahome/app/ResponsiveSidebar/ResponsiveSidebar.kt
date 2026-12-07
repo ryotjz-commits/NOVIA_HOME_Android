@@ -111,7 +111,8 @@ fun ResponsiveNavigationSidebar(
     onSelectRoute: (String) -> Unit,
     onSelectDevice: (EspDevice) -> Unit,
     onSaveDevices: (List<EspDevice>) -> Unit,
-    onCloseSidebar: () -> Unit
+    onCloseSidebar: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var showDeviceDialog by remember { mutableStateOf(false) }
     var editingDevice by remember { mutableStateOf<EspDevice?>(null) }
@@ -123,6 +124,7 @@ fun ResponsiveNavigationSidebar(
     )
 
     AnimatedVisibility(
+        modifier = modifier,
         visible = isOpen,
         enter = expandHorizontally(
             animationSpec = tween(240, easing = FastOutSlowInEasing),
@@ -412,4 +414,90 @@ private fun RemoteDeviceDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var baseUrl by remember { mutableStateOf(initial?.baseUrl ?: "https://") }
     var apiKey by remember { mutableStateOf(initial?.apiKey ?: "") }
-    var showKey by reme
+    var showKey by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Tambah perangkat" else "Edit perangkat") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; validationError = "" },
+                    label = { Text("Nama perangkat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it; validationError = "" },
+                    label = { Text("URL lokal / HTTPS") },
+                    placeholder = { Text("192.168.4.1 atau https://rumah.example.com") },
+                    supportingText = { Text("IP lokal memakai HTTP; domain publik otomatis HTTPS") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API Key (opsional)") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showKey = !showKey }) {
+                            Icon(
+                                imageVector = if (showKey) Icons.Outlined.Close else Icons.Outlined.Lock,
+                                contentDescription = if (showKey) "Sembunyikan API Key" else "Tampilkan API Key"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (validationError.isNotBlank()) {
+                    Text(validationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "Catatan: API Key hanya melindungi akses jika server, proxy, atau firmware juga memvalidasi header autentikasi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val cleanName = name.trim()
+                val normalized = runCatching { NoviaApi.normalizeBaseUrl(baseUrl) }
+                    .getOrElse {
+                        validationError = it.message ?: "URL tidak valid"
+                        return@Button
+                    }
+                if (cleanName.isBlank()) {
+                    validationError = "Nama perangkat wajib diisi"
+                    return@Button
+                }
+                onSave(
+                    EspDevice(
+                        id = initial?.id ?: UUID.randomUUID().toString(),
+                        name = cleanName,
+                        baseUrl = normalized,
+                        apiKey = apiKey.trim(),
+                        protocol = initial?.protocol ?: "NOVIA_REST",
+                        isDefault = initial?.isDefault ?: false
+                    )
+                )
+            }) { Text("Simpan") }
+        },
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (canDelete && initial != null) {
+                    TextButton(onClick = { onDelete(initial) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null)
+                        Text("Hapus")
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Batal") }
+            }
+        }
+    )
+}
