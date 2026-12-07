@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatSize
@@ -121,6 +122,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -357,6 +359,7 @@ private enum class NavRoute(
     val icon: ImageVector
 ) {
     HOME("Kontrol", "Relay & Mode", Icons.Outlined.Home),
+    CLOUD("Cloud", "Remote access", Icons.Outlined.Cloud),
     AUTOMATION("Otomasi", "Timer & Jadwal", Icons.Outlined.Schedule),
     WIFI("Jaringan", "STA, AP & Scan", Icons.Outlined.Wifi),
     UI_CONFIG("Tampilan", "Tema & Font", Icons.Outlined.Palette),
@@ -435,10 +438,10 @@ private fun NoviaApp(
         }
     }
 
-    LaunchedEffect(api) {
+    LaunchedEffect(api, currentRoute) {
         while (true) {
             val sinceLastCmd = System.currentTimeMillis() - lastCommandAt
-            if (!busy && sinceLastCmd > 1600L) {
+            if (currentRoute != NavRoute.CLOUD && !busy && sinceLastCmd > 1600L) {
                 runCatching {
                     val s = api.state()
                     if (System.currentTimeMillis() - lastCommandAt > 1600L) {
@@ -641,6 +644,15 @@ private fun NoviaApp(
                                 }
                             }
                         )
+                        NavRoute.CLOUD -> CloudPage(
+                            channelNames = channelNames,
+                            onConnection = { connected, message, cloudState ->
+                                isConnected = connected
+                                status = message
+                                if (cloudState != null) state = cloudState
+                            },
+                            onError = { error = it }
+                        )
                         NavRoute.AUTOMATION -> AutomationPage(
                             state = state,
                             names = channelNames,
@@ -702,6 +714,154 @@ private fun NoviaApp(
                 onCloseSidebar = { isSidebarOpen = false },
                 modifier = Modifier.align(Alignment.TopStart).zIndex(2f)
             )
+        }
+    }
+}
+
+@Composable
+private fun CloudPage(
+    channelNames: List<String>,
+    onConnection: (Boolean, String, JSONObject?) -> Unit,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember {
+        val masterKey = androidx.security.crypto.MasterKey.Builder(context)
+            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
+        androidx.security.crypto.EncryptedSharedPreferences.create(
+            context, "novia_cloud_secure", masterKey,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+    val cloud = remember { NoviaCloudApi() }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loggedIn by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var cloudStatus by remember { mutableStateOf("Belum terhubung ke Cloud") }
+    var deviceOnline by remember { mutableStateOf(false) }
+    var channels by remember { mutableStateOf(List(4) { false }) }
+
+    fun refreshCloud() {
+        scope.launch {
+            loading = true
+            try {
+                val result = cloud.status()
+                val online = result.optBoolean("deviceOnline", false)
+                val pins = result.optJSONObject("channels")
+                channels = List(4) { index -> pins?.optInt("V$index", 0) == 1 }
+                deviceOnline = online
+                cloudStatus = if (online) "ESP32 online melalui Blynk" else "Worker terhubung, ESP32 offline"
+                onConnection(online, cloudStatus, cloud.toDashboardState(result))
+                onError("")
+            } catch (e: Exception) {
+                cloudStatus = e.message ?: "Gagal membaca status Cloud"
+                onConnection(false, "Cloud tidak tersedia", null)
+                onError(cloudStatus)
+                if (e.message?.contains("login kembali", true) == true) {
+                    loggedIn = false
+                    prefs.edit().remove("session_token").apply()
+                    cloud.sessionToken = ""
+                }
+            } finally { loading = false }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val saved = prefs.getString("session_token", "").orEmpty()
+        if (saved.isNotBlank()) {
+            cloud.sessionToken = saved
+            runCatching { cloud.me() }.onSuccess {
+                loggedIn = true
+                refreshCloud()
+            }.onFailure {
+                cloud.sessionToken = ""
+                prefs.edit().remove("session_token").apply()
+            }
+        }
+    }
+
+    LaunchedEffect(loggedIn) {
+        while (loggedIn) {
+            delay(10_000)
+            if (loggedIn && !loading) refreshCloud()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PremiumCard(highlighted = true) {
+            Text("NOVIA HOME CLOUD", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            Text("API: ${NoviaCloudApi.DEFAULT_BASE_URL}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ConnectionBadge(connected = loggedIn && deviceOnline)
+                Spacer(Modifier.width(8.dp))
+                Text(cloudStatus, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (!loggedIn) {
+            PremiumCard {
+                Text("Login Cloud", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    scope.launch {
+                        loading = true
+                        try {
+                            cloud.login(username, password)
+                            prefs.edit().putString("session_token", cloud.sessionToken).apply()
+                            loggedIn = true
+                            password = ""
+                            refreshCloud()
+                        } catch (e: Exception) { onError(e.message ?: "Login gagal") }
+                        finally { loading = false }
+                    }
+                }, enabled = !loading && username.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (loading) "Memproses..." else "Masuk Cloud")
+                }
+                Text("Gunakan akun NOVIA HOME yang telah dibuat pada Worker. Jangan masukkan token Blynk di sini.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            PremiumCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Kontrol perangkat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { refreshCloud() }, enabled = !loading) { Text("Refresh") }
+                }
+                channelNames.forEachIndexed { index, name ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge)
+                            Text("Virtual pin V$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = channels[index], enabled = !loading && deviceOnline, onCheckedChange = { value ->
+                            scope.launch {
+                                loading = true
+                                try {
+                                    cloud.control(index, value)
+                                    channels = channels.toMutableList().also { it[index] = value }
+                                    refreshCloud()
+                                } catch (e: Exception) { onError(e.message ?: "Kontrol Cloud gagal") }
+                                finally { loading = false }
+                            }
+                        })
+                    }
+                }
+                Text("Kontrol Cloud dinonaktifkan saat ESP32 offline untuk mencegah status palsu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    loading = true
+                    runCatching { cloud.logout() }
+                    cloud.sessionToken = ""
+                    prefs.edit().remove("session_token").apply()
+                    loggedIn = false
+                    channels = List(4) { false }
+                    onConnection(false, "Keluar dari Cloud", null)
+                    loading = false
+                }
+            }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Logout Cloud") }
         }
     }
 }
