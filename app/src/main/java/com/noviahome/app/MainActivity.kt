@@ -420,7 +420,7 @@ private enum class NavRoute(
     val subtitle: String,
     val icon: ImageVector
 ) {
-    HOME("Kontrol", "Relay & Mode", Icons.Outlined.Home),
+    HOME("Local", "Relay & Mode", Icons.Outlined.Home),
     CLOUD("Cloud", "Remote access", Icons.Outlined.Cloud),
     AUTOMATION("Otomasi", "Timer & Jadwal", Icons.Outlined.Schedule),
     WIFI("Jaringan", "STA, AP & Scan", Icons.Outlined.Wifi),
@@ -552,7 +552,7 @@ private fun NoviaApp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -565,16 +565,16 @@ private fun NoviaApp(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(15.dp),
+                        shape = RoundedCornerShape(13.dp),
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("N", color = MaterialTheme.colorScheme.onPrimary,
-                                fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                         Text(
                             text = if (currentRoute == NavRoute.HOME) "Novia Home" else "NOVIA ${currentRoute.title.uppercase()}",
@@ -583,12 +583,15 @@ private fun NoviaApp(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Smart Control", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.4.sp)
-                            Spacer(Modifier.width(6.dp))
-                            ConnectionBadge(connected = isConnected)
-                        }
+                        Column(verticalArrangement = Arrangement.Center) {
+    Text("SMART CONTROL",style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        letterSpacing = 1.4.sp)
+
+    Spacer(Modifier.height(3.dp))
+
+    ConnectionBadge(connected = isConnected)
+}
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
