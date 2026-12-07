@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,10 +59,12 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Schedule
@@ -85,6 +88,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -96,6 +101,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -110,6 +116,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -125,6 +132,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var connectivityManager: ConnectivityManager
@@ -166,6 +174,8 @@ class MainActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
         val savedTheme = prefs.getString("theme", "Midnight") ?: "Midnight"
+        val savedFontScale = (prefs.getFloat("font_scale", 0.90f)).coerceIn(0.80f, 1.15f)
+        val savedCompactDensity = prefs.getBoolean("compact_density", true)
         val defaultNames = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")
         val initialNames = List(4) { idx ->
             prefs.getString("ch_name_${idx + 1}", defaultNames[idx]) ?: defaultNames[idx]
@@ -173,10 +183,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var selectedTheme by remember { mutableStateOf(savedTheme) }
+            var fontScale by remember { mutableFloatStateOf(savedFontScale) }
+            var compactDensity by remember { mutableStateOf(savedCompactDensity) }
             val channelNames = remember {
                 mutableStateListOf<String>().apply { addAll(initialNames) }
             }
-            NoviaTheme(selectedTheme) {
+
+            NoviaTheme(
+                themeName = selectedTheme,
+                fontScale = fontScale
+            ) {
                 NoviaApp(
                     initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
                     saveBase = { prefs.edit().putString("base", it).apply() },
@@ -184,6 +200,17 @@ class MainActivity : ComponentActivity() {
                     onThemeChange = {
                         selectedTheme = it
                         prefs.edit().putString("theme", it).apply()
+                    },
+                    fontScale = fontScale,
+                    onFontScaleChange = {
+                        val clamped = it.coerceIn(0.80f, 1.15f)
+                        fontScale = clamped
+                        prefs.edit().putFloat("font_scale", clamped).apply()
+                    },
+                    compactDensity = compactDensity,
+                    onCompactDensityChange = {
+                        compactDensity = it
+                        prefs.edit().putBoolean("compact_density", it).apply()
                     },
                     channelNames = channelNames,
                     onSaveChannelNames = { updated ->
@@ -229,22 +256,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// Skala tipografi compact yang tajam dan nyaman dibaca di layar terang maupun gelap
-private val CompactTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
-    titleLarge = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
-    titleMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-    titleSmall = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal, lineHeight = 15.5.sp),
-    bodyMedium = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Normal, lineHeight = 14.5.sp),
-    bodySmall = TextStyle(fontSize = 9.8.sp, fontWeight = FontWeight.Normal, lineHeight = 13.5.sp),
-    labelLarge = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp),
-    labelMedium = TextStyle(fontSize = 9.8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-    labelSmall = TextStyle(fontSize = 8.8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.55.sp)
-)
+private fun buildDynamicTypography(scale: Float): Typography {
+    fun s(baseSp: Float) = (baseSp * scale).sp
+    return Typography(
+        headlineSmall = TextStyle(fontSize = s(15.5f), fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+        titleLarge = TextStyle(fontSize = s(13.5f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
+        titleMedium = TextStyle(fontSize = s(12.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+        titleSmall = TextStyle(fontSize = s(11.5f), fontWeight = FontWeight.SemiBold),
+        bodyLarge = TextStyle(fontSize = s(11.5f), fontWeight = FontWeight.Normal, lineHeight = s(15.5f)),
+        bodyMedium = TextStyle(fontSize = s(10.5f), fontWeight = FontWeight.Normal, lineHeight = s(14.5f)),
+        bodySmall = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.Normal, lineHeight = s(13.5f)),
+        labelLarge = TextStyle(fontSize = s(10.5f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp),
+        labelMedium = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+        labelSmall = TextStyle(fontSize = s(8.8f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.55.sp)
+    )
+}
 
 @Composable
-private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
+private fun NoviaTheme(
+    themeName: String,
+    fontScale: Float,
+    content: @Composable () -> Unit
+) {
     val colors = when (themeName) {
         "Ocean Light" -> lightColorScheme(
             primary = Color(0xFF0F6CBD),
@@ -282,6 +315,18 @@ private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
             outline = Color(0xFFE3D7C8),
             error = Color(0xFFDC2626)
         )
+        "Slate" -> darkColorScheme(
+            primary = Color(0xFF38BDF8),
+            onPrimary = Color(0xFF061A26),
+            secondary = Color(0xFF818CF8),
+            background = Color(0xFF0B111E),
+            surface = Color(0xFF131C2E),
+            surfaceVariant = Color(0xFF1C2840),
+            onSurface = Color(0xFFF8FAFC),
+            onSurfaceVariant = Color(0xFF94A3B8),
+            outline = Color(0xFF253552),
+            error = Color(0xFFF43F5E)
+        )
         else -> darkColorScheme(
             primary = Color(0xFF2DD4BF),
             onPrimary = Color(0xFF06201D),
@@ -297,9 +342,21 @@ private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
     }
     MaterialTheme(
         colorScheme = colors,
-        typography = CompactTypography,
+        typography = remember(fontScale) { buildDynamicTypography(fontScale) },
         content = content
     )
+}
+
+private enum class NavRoute(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector
+) {
+    HOME("Kontrol", "Relay & Mode", Icons.Outlined.Home),
+    AUTOMATION("Otomasi", "Timer & Jadwal", Icons.Outlined.Schedule),
+    WIFI("Jaringan", "STA, AP & Scan", Icons.Outlined.Wifi),
+    UI_CONFIG("Tampilan", "Tema & Font", Icons.Outlined.Palette),
+    SYSTEM("Sistem", "Device & Blynk", Icons.Outlined.Settings)
 }
 
 @Composable
@@ -308,6 +365,10 @@ private fun NoviaApp(
     saveBase: (String) -> Unit,
     selectedTheme: String,
     onThemeChange: (String) -> Unit,
+    fontScale: Float,
+    onFontScaleChange: (Float) -> Unit,
+    compactDensity: Boolean,
+    onCompactDensityChange: (Boolean) -> Unit,
     channelNames: List<String>,
     onSaveChannelNames: (List<String>) -> Unit
 ) {
@@ -315,7 +376,7 @@ private fun NoviaApp(
     val haptics = LocalHapticFeedback.current
     var base by remember { mutableStateOf(initialBase) }
     var api by remember { mutableStateOf(NoviaApi(base)) }
-    var tab by remember { mutableIntStateOf(0) }
+    var currentRoute by remember { mutableStateOf(NavRoute.HOME) }
     var status by remember { mutableStateOf("Menghubungkan...") }
     var isConnected by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -346,7 +407,6 @@ private fun NoviaApp(
         }
     }
 
-    // Background polling dengan jeda aman setelah perintah manual agar tidak race-condition
     LaunchedEffect(api) {
         while (true) {
             val sinceLastCmd = System.currentTimeMillis() - lastCommandAt
@@ -383,7 +443,7 @@ private fun NoviaApp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -392,11 +452,13 @@ private fun NoviaApp(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "NOVIA HOME",
+                                text = "NOVIA · ${currentRoute.title.uppercase()}",
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(7.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             ConnectionBadge(connected = isConnected)
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -410,7 +472,7 @@ private fun NoviaApp(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
@@ -419,14 +481,14 @@ private fun NoviaApp(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 runTask()
                             },
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = "Refresh",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .size(15.dp)
+                                    .size(14.dp)
                                     .rotate(refreshRotation)
                             )
                         }
@@ -450,144 +512,276 @@ private fun NoviaApp(
                     )
                 }
             }
-        },
-        bottomBar = {
-            PremiumBottomBar(
-                selectedTab = tab,
-                onSelectTab = {
-                    if (tab != it) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        tab = it
-                    }
-                }
-            )
         }
     ) { padding ->
-        Column(
+        Row(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            AnimatedVisibility(visible = error.isNotBlank()) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            // Sidebar Samping Permanen (Tanpa Bottom Tab)
+            LeftSidebarRail(
+                currentRoute = currentRoute,
+                isConnected = isConnected,
+                onSelectRoute = { target ->
+                    if (currentRoute != target) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentRoute = target
+                    }
+                }
+            )
+
+            HorizontalDivider(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+            )
+
+            // Area Konten Utama
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                AnimatedVisibility(visible = error.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
                     ) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Tutup",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { error = "" }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (slideInHorizontally(tween(210, easing = FastOutSlowInEasing)) { it / 14 * dir } +
+                            fadeIn(tween(190))) togetherWith
+                            (slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) { -it / 14 * dir } +
+                                fadeOut(tween(150)))
+                    },
+                    label = "routeContent"
+                ) { route ->
+                    when (route) {
+                        NavRoute.HOME -> HomePage(
+                            state = state,
+                            health = health,
+                            names = channelNames,
+                            busy = busy,
+                            compactDensity = compactDensity,
+                            onRelay = { ch, on ->
+                                if (busy) return@HomePage
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastCommandAt = System.currentTimeMillis()
+                                scope.launch {
+                                    busy = true
+                                    error = ""
+                                    try {
+                                        api.setRelay(ch, on)
+                                        val s = api.state()
+                                        state = s
+                                        isConnected = true
+                                        status = "Perintah diterima"
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Perintah gagal"
+                                    } finally {
+                                        lastCommandAt = System.currentTimeMillis()
+                                        busy = false
+                                    }
+                                }
+                            },
+                            onMode = { m ->
+                                if (busy) return@HomePage
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastCommandAt = System.currentTimeMillis()
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        api.mode(m)
+                                        state = api.state()
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Gagal mengubah mode"
+                                    } finally {
+                                        lastCommandAt = System.currentTimeMillis()
+                                        busy = false
+                                    }
+                                }
+                            }
                         )
-                        Text(
-                            text = "Tutup",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { error = "" }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        NavRoute.AUTOMATION -> AutomationPage(
+                            state = state,
+                            names = channelNames,
+                            busy = busy,
+                            api = api,
+                            scope = scope,
+                            onRefresh = { runTask() },
+                            onError = { error = it }
+                        )
+                        NavRoute.WIFI -> WifiPage(
+                            api = api,
+                            initialBase = base,
+                            onBase = {
+                                base = it
+                                api = NoviaApi(it)
+                                saveBase(it)
+                                runTask()
+                            },
+                            onError = { error = it }
+                        )
+                        NavRoute.UI_CONFIG -> UiConfigPage(
+                            selectedTheme = selectedTheme,
+                            onThemeChange = onThemeChange,
+                            fontScale = fontScale,
+                            onFontScaleChange = onFontScaleChange,
+                            compactDensity = compactDensity,
+                            onCompactDensityChange = onCompactDensityChange
+                        )
+                        NavRoute.SYSTEM -> SystemPage(
+                            api = api,
+                            channelNames = channelNames,
+                            onSaveChannelNames = onSaveChannelNames,
+                            onError = { error = it }
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 12 * dir } +
-                        fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 12 * dir } +
-                            fadeOut(tween(160)))
-                },
-                label = "pageTransition"
-            ) { currentTab ->
-                when (currentTab) {
-                    0 -> HomePage(
-                        state = state,
-                        health = health,
-                        names = channelNames,
-                        busy = busy,
-                        onRelay = { ch, on ->
-                            if (busy) return@HomePage
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastCommandAt = System.currentTimeMillis()
-                            scope.launch {
-                                busy = true
-                                error = ""
-                                try {
-                                    api.setRelay(ch, on)
-                                    val s = api.state()
-                                    state = s
-                                    isConnected = true
-                                    status = "Perintah diterima"
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Perintah gagal"
-                                } finally {
-                                    lastCommandAt = System.currentTimeMillis()
-                                    busy = false
-                                }
-                            }
-                        },
-                        onMode = { m ->
-                            if (busy) return@HomePage
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastCommandAt = System.currentTimeMillis()
-                            scope.launch {
-                                busy = true
-                                try {
-                                    api.mode(m)
-                                    state = api.state()
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Gagal mengubah mode"
-                                } finally {
-                                    lastCommandAt = System.currentTimeMillis()
-                                    busy = false
-                                }
-                            }
-                        }
-                    )
-                    1 -> AutomationPage(
-                        state = state,
-                        names = channelNames,
-                        busy = busy,
-                        api = api,
-                        scope = scope,
-                        onRefresh = { runTask() },
-                        onError = { error = it }
-                    )
-                    2 -> WifiPage(
-                        api = api,
-                        initialBase = base,
-                        onBase = {
-                            base = it
-                            api = NoviaApi(it)
-                            saveBase(it)
-                            runTask()
-                        },
-                        onError = { error = it }
-                    )
-                    else -> SystemPage(
-                        api = api,
-                        selectedTheme = selectedTheme,
-                        onThemeChange = onThemeChange,
-                        channelNames = channelNames,
-                        onSaveChannelNames = onSaveChannelNames,
-                        onError = { error = it }
-                    )
+@Composable
+private fun LeftSidebarRail(
+    currentRoute: NavRoute,
+    isConnected: Boolean,
+    onSelectRoute: (NavRoute) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(86.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            NavRoute.entries.forEach { route ->
+                val active = route == currentRoute
+                val bgColor by animateColorAsState(
+                    targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "sideBg"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "sideBorder"
+                )
+                val tint by animateColorAsState(
+                    targetValue = if (active) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "sideTint"
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onSelectRoute(route) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.dp, borderColor)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Icon(
+                            imageVector = route.icon,
+                            contentDescription = route.title,
+                            tint = tint,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = route.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = route.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+            }
+        }
+
+        // Indikator Ringkas di Bawah Sidebar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isConnected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = if (isConnected) "LINK OK" else "LOCAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -626,70 +820,6 @@ private fun ConnectionBadge(connected: Boolean) {
 }
 
 @Composable
-private fun PremiumBottomBar(
-    selectedTab: Int,
-    onSelectTab: (Int) -> Unit
-) {
-    val items = listOf(
-        Pair("Home", Icons.Outlined.Home),
-        Pair("Otomasi", Icons.Outlined.Schedule),
-        Pair("WiFi", Icons.Outlined.Wifi),
-        Pair("Sistem", Icons.Outlined.Settings)
-    )
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { index, (label, icon) ->
-                val selected = selectedTab == index
-                val bgColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
-                    animationSpec = tween(200),
-                    label = "navBg"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(200),
-                    label = "navContent"
-                )
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(bgColor)
-                        .clickable { onSelectTab(index) }
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = contentColor,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    if (selected) {
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PremiumCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
@@ -703,13 +833,13 @@ private fun PremiumCard(
     )
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier
-                .padding(12.dp)
+                .padding(10.dp)
                 .animateContentSize(animationSpec = tween(200)),
             content = content
         )
@@ -722,6 +852,7 @@ private fun HomePage(
     health: JSONObject?,
     names: List<String>,
     busy: Boolean,
+    compactDensity: Boolean,
     onRelay: (Int, Boolean) -> Unit,
     onMode: (String) -> Unit
 ) {
@@ -731,15 +862,17 @@ private fun HomePage(
     val activeCount = channels.count { it == 1 }
     val currentMode = state?.optString("mode", "MANUAL") ?: "MANUAL"
     val timeSynced = state?.optBoolean("timeSynced", false) == true
+    val tileHeight = if (compactDensity) 84.dp else 98.dp
+    val gridHeight = if (compactDensity) 176.dp else 204.dp
 
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
@@ -753,19 +886,18 @@ private fun HomePage(
                                 )
                             )
                         )
-                        .padding(12.dp)
+                        .padding(10.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "SMART RELAY CONTROLLER",
+                                    text = "RELAY MATRIX",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$activeCount dari 4 Channel Menyala",
+                                    text = "$activeCount / 4 Aktif",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -773,7 +905,7 @@ private fun HomePage(
 
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(7.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .padding(2.dp)
                             ) {
@@ -786,10 +918,10 @@ private fun HomePage(
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .clip(RoundedCornerShape(5.dp))
                                             .background(pillBg)
                                             .clickable { onMode(modeItem) }
-                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             text = modeItem,
@@ -805,12 +937,12 @@ private fun HomePage(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             MiniStatChip(
                                 modifier = Modifier.weight(1f),
-                                label = "WIFI STA",
-                                value = if (state?.optBoolean("wifi") == true) "Terhubung" else "AP Lokal"
+                                label = "WIFI",
+                                value = if (state?.optBoolean("wifi") == true) "STA OK" else "AP Mode"
                             )
                             MiniStatChip(
                                 modifier = Modifier.weight(1f),
@@ -819,8 +951,8 @@ private fun HomePage(
                             )
                             MiniStatChip(
                                 modifier = Modifier.weight(1f),
-                                label = "NTP / RSSI",
-                                value = "${if (timeSynced) "Sync" else "NoNTP"} · ${state?.optInt("rssi", health?.optInt("rssi", 0) ?: 0) ?: 0}dBm"
+                                label = "NTP/RSSI",
+                                value = "${if (timeSynced) "NTP" else "NoNTP"} · ${state?.optInt("rssi", health?.optInt("rssi", 0) ?: 0) ?: 0}"
                             )
                         }
                     }
@@ -829,22 +961,13 @@ private fun HomePage(
         }
 
         item {
-            Text(
-                text = "PERANGKAT UTAMA",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
-        }
-
-        item {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(194.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(gridHeight),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
                 userScrollEnabled = false
             ) {
                 items(names.size) { i ->
@@ -857,6 +980,7 @@ private fun HomePage(
                         isOn = isOn,
                         timerSeconds = timerSec,
                         usageSeconds = usedSec,
+                        tileHeight = tileHeight,
                         enabled = !busy,
                         onToggle = { onRelay(i + 1, !isOn) }
                     )
@@ -871,18 +995,18 @@ private fun HomePage(
                         imageVector = Icons.Outlined.Router,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "TELEMETRI JARINGAN",
+                        text = "TELEMETRI",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                KeyValueRow("IP Perangkat", state?.optString("ip", "-") ?: "-")
-                KeyValueRow("Access Point", "${state?.optString("apSSID", "-") ?: "-"} (${state?.optString("apIP", "192.168.4.1") ?: "-"})")
+                Spacer(modifier = Modifier.height(6.dp))
+                KeyValueRow("IP", state?.optString("ip", "-") ?: "-")
+                KeyValueRow("AP", "${state?.optString("apSSID", "-") ?: "-"} (${state?.optString("apIP", "192.168.4.1") ?: "-"})")
                 KeyValueRow("Uptime", formatDuration(health?.optLong("uptimeSeconds", 0) ?: 0))
             }
         }
@@ -897,18 +1021,20 @@ private fun MiniStatChip(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(7.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -924,6 +1050,7 @@ private fun SmoothRelayTile(
     isOn: Boolean,
     timerSeconds: Int,
     usageSeconds: Int,
+    tileHeight: androidx.compose.ui.unit.Dp,
     enabled: Boolean,
     onToggle: () -> Unit
 ) {
@@ -962,23 +1089,23 @@ private fun SmoothRelayTile(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(tileHeight)
             .scale(scale)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(11.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
                 onClick = onToggle
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(11.dp),
         color = cardBg,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(8.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -988,8 +1115,8 @@ private fun SmoothRelayTile(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(
                             if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
                             else MaterialTheme.colorScheme.surfaceVariant
@@ -1000,18 +1127,18 @@ private fun SmoothRelayTile(
                         imageVector = deviceIcon,
                         contentDescription = null,
                         tint = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(
                             if (isOn) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.surfaceVariant
                         )
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = if (isOn) "ON" else "OFF",
@@ -1037,6 +1164,173 @@ private fun SmoothRelayTile(
                     color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiConfigPage(
+    selectedTheme: String,
+    onThemeChange: (String) -> Unit,
+    fontScale: Float,
+    onFontScaleChange: (Float) -> Unit,
+    compactDensity: Boolean,
+    onCompactDensityChange: (Boolean) -> Unit
+) {
+    val themes = listOf("Midnight", "Slate", "Ocean Light", "Nature", "Champagne")
+    val presets = listOf(
+        Pair("Mini (0.82x)", 0.82f),
+        Pair("Compact (0.90x)", 0.90f),
+        Pair("Normal (1.00x)", 1.00f)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("TEMA ANTARMUKA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                themes.forEach { theme ->
+                    val active = selectedTheme == theme
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onThemeChange(theme) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = theme,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (active) "AKTIF" else "PILIH",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        PremiumCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.FormatSize, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("UKURAN FONT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(
+                    text = "${(fontScale * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                presets.forEach { (label, valScale) ->
+                    val isPicked = kotlin.math.abs(fontScale - valScale) < 0.03f
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable { onFontScaleChange(valScale) },
+                        shape = RoundedCornerShape(7.dp),
+                        color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPicked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label.substringBefore(" "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPicked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Slider(
+                value = fontScale,
+                onValueChange = onFontScaleChange,
+                valueRange = 0.80f..1.15f,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary
+                )
+            )
+            Text(
+                text = "Pratinjau teks kecil universal: 192.168.4.1 · CH1–CH4 · Otomasi",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        PremiumCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "DENSITAS KARTU RINGKAS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (compactDensity) "Grid rapat agar muat lebih banyak" else "Grid lebih lega untuk layar lebar",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = compactDensity,
+                    onCheckedChange = onCompactDensityChange,
+                    modifier = Modifier.scale(0.75f),
+                    colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary)
                 )
             }
         }
@@ -1075,16 +1369,16 @@ private fun AutomationPage(
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("PILIH CHANNEL TARGET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("CHANNEL TARGET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             ChannelPicker(channel, names) {
                 channel = it
                 enabled = enabledList[it - 1]
@@ -1095,15 +1389,15 @@ private fun AutomationPage(
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AccessTime, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Outlined.AccessTime, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
                 Text("TIMER HITUNG MUNDUR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(6.dp))
             CompactTextField(
                 value = minutes,
                 onValueChange = { minutes = it.filter(Char::isDigit).take(4) },
-                label = "Durasi (menit, 0 = batal)",
+                label = "Menit (0 = batal)",
                 keyboardType = KeyboardType.Number
             )
             Spacer(Modifier.height(8.dp))
@@ -1120,7 +1414,7 @@ private fun AutomationPage(
                         }
                     }
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Sisa: ${formatDuration((state?.intArray("timers")?.getOrNull(channel - 1) ?: 0).toLong())}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1131,64 +1425,55 @@ private fun AutomationPage(
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("JADWAL HARIAN OTOMATIS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("JADWAL HARIAN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.weight(1f))
                 Switch(
                     checked = enabled,
                     onCheckedChange = { enabled = it },
-                    modifier = Modifier.scale(0.78f),
+                    modifier = Modifier.scale(0.75f),
                     colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary)
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompactTextField(
                     value = onTime,
                     onValueChange = { onTime = it },
-                    label = "Jam ON (HH:mm)",
+                    label = "ON (HH:mm)",
                     modifier = Modifier.weight(1f)
                 )
                 CompactTextField(
                     value = offTime,
                     onValueChange = { offTime = it },
-                    label = "Jam OFF (HH:mm)",
+                    label = "OFF (HH:mm)",
                     modifier = Modifier.weight(1f)
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CompactButton(
-                    text = "Simpan Jadwal",
-                    onClick = {
-                        val a = parseMinute(onTime)
-                        val b = parseMinute(offTime)
-                        if (a == null || b == null || a == b) {
-                            onError("Format waktu harus HH:mm dan jam ON/OFF berbeda")
-                        } else {
-                            scope.launch {
-                                runCatching {
-                                    api.schedule(channel, enabled, a, b)
-                                    onRefresh()
-                                }.onFailure { onError(it.message ?: "Jadwal gagal") }
-                            }
+            CompactButton(
+                text = "Simpan Jadwal",
+                onClick = {
+                    val a = parseMinute(onTime)
+                    val b = parseMinute(offTime)
+                    if (a == null || b == null || a == b) {
+                        onError("Format waktu harus HH:mm dan jam ON/OFF berbeda")
+                    } else {
+                        scope.launch {
+                            runCatching {
+                                api.schedule(channel, enabled, a, b)
+                                onRefresh()
+                            }.onFailure { onError(it.message ?: "Jadwal gagal") }
                         }
                     }
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "${if (enabledList[channel - 1]) "Aktif" else "Off"} · ${minuteText(onList[channel - 1])}–${minuteText(offList[channel - 1])}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                }
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${if (enabledList[channel - 1]) "Aktif" else "Off"} · ${minuteText(onList[channel - 1])}–${minuteText(offList[channel - 1])}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-
-        Text(
-            text = "Mode AUTO menjalankan jadwal berdasarkan waktu NTP internal ESP32.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
     }
 }
 
@@ -1199,16 +1484,18 @@ private fun ChannelPicker(value: Int, names: List<String>, onChange: (Int) -> Un
         OutlinedButton(
             onClick = { expanded = true },
             shape = RoundedCornerShape(8.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Text(
                 text = "CH $value · ${names[value - 1]}",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Outlined.KeyboardArrowDown, null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Outlined.KeyboardArrowDown, null, modifier = Modifier.size(14.dp))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             names.forEachIndexed { i, n ->
@@ -1248,21 +1535,21 @@ private fun WifiPage(
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PremiumCard {
-            Text("ENDPOINT CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("ENDPOINT HOST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = base, onValueChange = { base = it }, label = "Alamat IP/URL (contoh http://192.168.4.1)")
-            Spacer(Modifier.height(8.dp))
-            CompactButton(text = "Terapkan Alamat", onClick = { onBase(base) })
+            CompactTextField(value = base, onValueChange = { base = it }, label = "URL/IP (http://192.168.4.1)")
+            Spacer(Modifier.height(6.dp))
+            CompactButton(text = "Terapkan", onClick = { onBase(base) })
         }
 
         PremiumCard {
-            Text("WIFI ROUTER (MODE STA)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("WIFI ROUTER (STA)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = ssid, onValueChange = { ssid = it }, label = "Nama WiFi / SSID")
+            CompactTextField(value = ssid, onValueChange = { ssid = it }, label = "SSID Router")
             Spacer(Modifier.height(6.dp))
             CompactSecretField(
                 value = pass,
@@ -1271,10 +1558,10 @@ private fun WifiPage(
                 visible = showWifiPass,
                 onToggleVisible = { showWifiPass = !showWifiPass }
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompactButton(
-                    text = "Simpan WiFi",
+                    text = "Simpan",
                     enabled = !busy,
                     onClick = {
                         busy = true
@@ -1301,13 +1588,13 @@ private fun WifiPage(
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.WifiFind, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("PEMINDAI JARINGAN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.WifiFind, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("SCAN WIFI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             CompactButton(
-                text = "Pindai WiFi Sekitar",
+                text = "Pindai Sekitar",
                 onClick = {
                     scope.launch {
                         try {
@@ -1320,10 +1607,10 @@ private fun WifiPage(
                             }
                             val arr = result.optJSONArray("networks")
                             scan = buildString {
-                                if (arr == null || arr.length() == 0) append("Tidak ada jaringan ditemukan")
+                                if (arr == null || arr.length() == 0) append("Tidak ada jaringan")
                                 else for (i in 0 until arr.length()) {
                                     val n = arr.getJSONObject(i)
-                                    appendLine("${n.optString("ssid", "(hidden)")} · ${n.optInt("rssi")} dBm · CH ${n.optInt("channel")}")
+                                    appendLine("${n.optString("ssid", "(hidden)")} · ${n.optInt("rssi")}dBm · CH${n.optInt("channel")}")
                                 }
                             }.trim()
                         } catch (e: Exception) {
@@ -1339,24 +1626,24 @@ private fun WifiPage(
         }
 
         PremiumCard {
-            Text("ACCESS POINT ESP32", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("ACCESS POINT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = apSsid, onValueChange = { apSsid = it }, label = "SSID Access Point Baru")
+            CompactTextField(value = apSsid, onValueChange = { apSsid = it }, label = "SSID AP Baru")
             Spacer(Modifier.height(6.dp))
             CompactSecretField(
                 value = apPass,
                 onValueChange = { apPass = it },
-                label = "Password AP (8–63 karakter)",
+                label = "Password AP (8–63)",
                 visible = showApPass,
                 onToggleVisible = { showApPass = !showApPass }
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             CompactButton(
-                text = "Simpan & Restart AP",
+                text = "Simpan & Restart",
                 onClick = {
                     scope.launch {
                         runCatching { api.saveAp(apSsid, apPass).optString("message", "AP diperbarui") }
-                            .onSuccess { info = "$it · Sambungkan ulang WiFi HP." }
+                            .onSuccess { info = "$it · Sambungkan ulang WiFi." }
                             .onFailure { onError(it.message ?: "Gagal") }
                     }
                 }
@@ -1372,8 +1659,6 @@ private fun WifiPage(
 @Composable
 private fun SystemPage(
     api: NoviaApi,
-    selectedTheme: String,
-    onThemeChange: (String) -> Unit,
     channelNames: List<String>,
     onSaveChannelNames: (List<String>) -> Unit,
     onError: (String) -> Unit
@@ -1407,72 +1692,32 @@ private fun SystemPage(
             .fillMaxSize()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PremiumCard {
-            Text("TEMA ANTARMUKA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf("Midnight", "Ocean Light", "Nature", "Champagne").forEach { theme ->
-                    val active = selectedTheme == theme
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onThemeChange(theme) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        )
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = theme.substringBefore(" "),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("NAMA CHANNEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.weight(1f))
+                CompactOutlinedButton(text = "Edit", onClick = { showRenameDialog = true })
+            }
+            Spacer(Modifier.height(4.dp))
+            channelNames.forEachIndexed { idx, label ->
+                KeyValueRow("CH ${idx + 1}", label)
             }
         }
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("LABEL CHANNEL RELAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.weight(1f))
-                CompactOutlinedButton(text = "Ubah Nama", onClick = { showRenameDialog = true })
+                Icon(Icons.Outlined.DeveloperBoard, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("PERANGKAT & HEAP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(6.dp))
-            channelNames.forEachIndexed { idx, label ->
-                KeyValueRow("Channel ${idx + 1}", label)
-            }
-        }
-
-        PremiumCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DeveloperBoard, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("IDENTITAS & DIAGNOSTIK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.height(8.dp))
             CompactTextField(value = deviceName, onValueChange = { deviceName = it }, label = "Nama Perangkat")
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             CompactButton(
                 text = "Simpan Nama",
                 onClick = {
@@ -1484,24 +1729,23 @@ private fun SystemPage(
                     }
                 }
             )
-            Spacer(Modifier.height(10.dp))
-            KeyValueRow("MAC Address", mac)
-            KeyValueRow("Chip Model", health?.optString("chipModel", "-") ?: "-")
-            KeyValueRow("IP Address", health?.optString("ip", "-") ?: "-")
-            KeyValueRow("RSSI / Klien AP", "${health?.optInt("rssi", 0) ?: 0} dBm · ${health?.optInt("apClients", 0) ?: 0} klien")
-            KeyValueRow("Free Heap", "${health?.optInt("freeHeap", 0) ?: 0} bytes")
+            Spacer(Modifier.height(8.dp))
+            KeyValueRow("MAC", mac)
+            KeyValueRow("Chip", health?.optString("chipModel", "-") ?: "-")
+            KeyValueRow("RSSI / AP", "${health?.optInt("rssi", 0) ?: 0}dBm · ${health?.optInt("apClients", 0) ?: 0} cl")
+            KeyValueRow("Heap", "${health?.optInt("freeHeap", 0) ?: 0} B")
             KeyValueRow("Uptime", formatDuration(health?.optLong("uptimeSeconds", 0) ?: 0))
         }
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Bolt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("INTEGRASI BLYNK CLOUD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Bolt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("BLYNK IOT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Status: ${if (blynk?.optBoolean("connected") == true) "Terhubung" else "Offline"} · ${if (blynk?.optBoolean("configured") == true) "Terkonfigurasi" else "Belum diset"}",
+                text = "${if (blynk?.optBoolean("connected") == true) "Terhubung" else "Offline"} · ${if (blynk?.optBoolean("configured") == true) "Siap" else "Kosong"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1513,19 +1757,19 @@ private fun SystemPage(
             CompactSecretField(
                 value = token,
                 onValueChange = { token = it },
-                label = "Device Auth Token",
+                label = "Auth Token",
                 visible = showToken,
                 onToggleVisible = { showToken = !showToken }
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompactButton(
-                    text = "Simpan Blynk",
+                    text = "Simpan",
                     onClick = {
                         scope.launch {
                             runCatching {
                                 api.saveBlynk(templateId, templateName, token)
-                                msg = "Konfigurasi Blynk disimpan"
+                                msg = "Blynk disimpan"
                                 blynk = api.blynkConfig()
                             }.onFailure { onError(it.message ?: "Gagal") }
                         }
@@ -1537,7 +1781,7 @@ private fun SystemPage(
                         scope.launch {
                             runCatching {
                                 api.clearBlynk()
-                                msg = "Konfigurasi Blynk dihapus"
+                                msg = "Blynk dihapus"
                                 blynk = api.blynkConfig()
                             }.onFailure { onError(it.message ?: "Gagal") }
                         }
@@ -1553,14 +1797,14 @@ private fun SystemPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(Icons.Outlined.Memory, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+            Icon(Icons.Outlined.Memory, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "NOVIA HOME Native · v1.0.0 · Compact Premium UI",
+                text = "NOVIA HOME · Sidebar UI",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1576,7 +1820,7 @@ private fun SystemPage(
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
-                    text = "Ubah Nama Channel",
+                    text = "Nama Channel",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1598,7 +1842,7 @@ private fun SystemPage(
                     onClick = {
                         onSaveChannelNames(draftNames.toList())
                         showRenameDialog = false
-                        msg = "Label channel diperbarui"
+                        msg = "Nama channel disimpan"
                     }
                 )
             },
@@ -1616,7 +1860,7 @@ private fun KeyValueRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 1.5.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
@@ -1628,7 +1872,9 @@ private fun KeyValueRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1675,12 +1921,12 @@ private fun CompactSecretField(
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         trailingIcon = {
-            IconButton(onClick = onToggleVisible, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onToggleVisible, modifier = Modifier.size(26.dp)) {
                 Icon(
                     imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                     contentDescription = if (visible) "Sembunyikan" else "Tampilkan",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
         },
@@ -1703,7 +1949,7 @@ private fun CompactButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1721,7 +1967,7 @@ private fun CompactOutlinedButton(
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Text(text = text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
