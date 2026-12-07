@@ -1024,7 +1024,7 @@ private fun CloudPage(
                         // nama perangkat, Virtual Pin, GPIO, dan status ON/OFF.
                         // Tinggi sebelumnya (196.dp) hanya cukup untuk kartu yang sangat pendek,
                         // sehingga bagian bawah kartu terpotong pada tab Cloud.
-                        modifier = Modifier.fillMaxWidth().height(340.dp),
+                        modifier = Modifier.fillMaxWidth().height(350.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         userScrollEnabled = false
