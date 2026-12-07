@@ -140,21 +140,26 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var connectivityManager: ConnectivityManager
+    @Volatile private var cloudModeActive: Boolean = false
 
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             val capabilities = connectivityManager.getNetworkCapabilities(network)
-            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            if (!cloudModeActive && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
                 connectivityManager.bindProcessToNetwork(network)
             }
         }
 
         override fun onLost(network: Network) {
-            bindToAvailableWifi()
+            if (!cloudModeActive) bindToAvailableWifi()
         }
     }
 
     private fun bindToAvailableWifi() {
+        if (cloudModeActive) {
+            connectivityManager.bindProcessToNetwork(null)
+            return
+        }
         val wifiNetwork = connectivityManager.allNetworks.firstOrNull { network ->
             connectivityManager.getNetworkCapabilities(network)
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
@@ -219,6 +224,11 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("compact_density", it).apply()
                     },
                     channelNames = channelNames,
+                    onCloudModeChange = { active ->
+                        cloudModeActive = active
+                        if (active) connectivityManager.bindProcessToNetwork(null)
+                        else bindToAvailableWifi()
+                    },
                     onSaveChannelNames = { updated ->
                         updated.forEachIndexed { idx, label ->
                             val clean = label.trim().ifBlank { defaultNames[idx] }
@@ -250,7 +260,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::connectivityManager.isInitialized) bindToAvailableWifi()
+        if (::connectivityManager.isInitialized && !cloudModeActive) bindToAvailableWifi()
     }
 
     override fun onDestroy() {
@@ -378,6 +388,7 @@ private fun NoviaApp(
     compactDensity: Boolean,
     onCompactDensityChange: (Boolean) -> Unit,
     channelNames: List<String>,
+    onCloudModeChange: (Boolean) -> Unit,
     onSaveChannelNames: (List<String>) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -398,6 +409,12 @@ private fun NoviaApp(
     var health by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastCommandAt by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(currentRoute) {
+        val cloudActive = currentRoute == NavRoute.CLOUD
+        onCloudModeChange(cloudActive)
+        if (cloudActive) error = ""
+    }
 
     fun activateDevice(device: EspDevice) {
         activeDevice = device
@@ -923,33 +940,38 @@ private fun CloudPage(
                             Text("Refresh")
                         }
                     }
-                    // Reuse the exact relay tiles from the local page for a consistent experience.
-                    for (rowIndex in 0..1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            for (columnIndex in 0..1) {
-                                val index = rowIndex * 2 + columnIndex
-                                SmoothRelayTile(
-                                    name = channelNames.getOrNull(index) ?: "Relay ${index + 1}",
-                                    channelIndex = index + 1,
-                                    isOn = channels[index],
-                                    timerSeconds = 0,
-                                    usageSeconds = 0,
-                                    tileHeight = 94.dp,
-                                    enabled = !loading && deviceOnline,
-                                    onToggle = {
-                                        val nextValue = !channels[index]
-                                        scope.launch {
-                                            loading = true
-                                            try {
-                                                cloud.control(index, nextValue)
-                                                channels = channels.toMutableList().also { it[index] = nextValue }
-                                                refreshCloud()
-                                            } catch (e: Exception) { onError(e.message ?: "Kontrol Cloud gagal") }
-                                            finally { loading = false }
-                                        }
+                    // Gunakan grid 2 kolom yang sama seperti halaman lokal.
+                    // LazyVerticalGrid mengukur lebar setiap kartu dengan benar; Row + fillMaxWidth
+                    // sebelumnya membuat kartu kedua terdorong keluar sehingga CH 2 dan CH 4 tersembunyi.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxWidth().height(196.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(4) { index ->
+                            SmoothRelayTile(
+                                name = channelNames.getOrNull(index) ?: "Relay ${index + 1}",
+                                channelIndex = index + 1,
+                                isOn = channels[index],
+                                timerSeconds = 0,
+                                usageSeconds = 0,
+                                tileHeight = 94.dp,
+                                enabled = !loading && deviceOnline,
+                                onToggle = {
+                                    val nextValue = !channels[index]
+                                    scope.launch {
+                                        loading = true
+                                        try {
+                                            cloud.control(index, nextValue)
+                                            channels = channels.toMutableList().also { it[index] = nextValue }
+                                            refreshCloud()
+                                        } catch (e: Exception) { onError(e.message ?: "Kontrol Cloud gagal") }
+                                        finally { loading = false }
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                     Text(
