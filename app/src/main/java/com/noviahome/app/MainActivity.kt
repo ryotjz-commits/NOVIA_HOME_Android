@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,30 +48,34 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiFind
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +89,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -91,6 +97,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,11 +110,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,8 +166,16 @@ class MainActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
         val savedTheme = prefs.getString("theme", "Midnight") ?: "Midnight"
+        val defaultNames = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")
+        val initialNames = List(4) { idx ->
+            prefs.getString("ch_name_${idx + 1}", defaultNames[idx]) ?: defaultNames[idx]
+        }
+
         setContent {
             var selectedTheme by remember { mutableStateOf(savedTheme) }
+            val channelNames = remember {
+                mutableStateListOf<String>().apply { addAll(initialNames) }
+            }
             NoviaTheme(selectedTheme) {
                 NoviaApp(
                     initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
@@ -166,6 +184,14 @@ class MainActivity : ComponentActivity() {
                     onThemeChange = {
                         selectedTheme = it
                         prefs.edit().putString("theme", it).apply()
+                    },
+                    channelNames = channelNames,
+                    onSaveChannelNames = { updated ->
+                        updated.forEachIndexed { idx, label ->
+                            val clean = label.trim().ifBlank { defaultNames[idx] }
+                            channelNames[idx] = clean
+                            prefs.edit().putString("ch_name_${idx + 1}", clean).apply()
+                        }
                     }
                 )
             }
@@ -203,17 +229,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Skala tipografi compact yang tajam dan nyaman dibaca di layar terang maupun gelap
 private val CompactTypography = Typography(
     headlineSmall = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
-    titleLarge = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+    titleLarge = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
     titleMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-    titleSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal, lineHeight = 15.sp),
-    bodyMedium = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Normal, lineHeight = 14.sp),
-    bodySmall = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Normal, lineHeight = 13.sp),
-    labelLarge = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-    labelMedium = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
-    labelSmall = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp)
+    titleSmall = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Normal, lineHeight = 15.5.sp),
+    bodyMedium = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Normal, lineHeight = 14.5.sp),
+    bodySmall = TextStyle(fontSize = 9.8.sp, fontWeight = FontWeight.Normal, lineHeight = 13.5.sp),
+    labelLarge = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp),
+    labelMedium = TextStyle(fontSize = 9.8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+    labelSmall = TextStyle(fontSize = 8.8.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.55.sp)
 )
 
 @Composable
@@ -227,7 +254,7 @@ private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
             surface = Color(0xFFFFFFFF),
             surfaceVariant = Color(0xFFE6EEF6),
             onSurface = Color(0xFF0F172A),
-            onSurfaceVariant = Color(0xFF52637A),
+            onSurfaceVariant = Color(0xFF475569),
             outline = Color(0xFFD5E0EC),
             error = Color(0xFFDC2626)
         )
@@ -239,7 +266,7 @@ private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
             surface = Color(0xFFFFFFFF),
             surfaceVariant = Color(0xFFE5EFE8),
             onSurface = Color(0xFF132219),
-            onSurfaceVariant = Color(0xFF4F6657),
+            onSurfaceVariant = Color(0xFF475E4F),
             outline = Color(0xFFD3E2D8),
             error = Color(0xFFDC2626)
         )
@@ -251,7 +278,7 @@ private fun NoviaTheme(themeName: String, content: @Composable () -> Unit) {
             surface = Color(0xFFFFFDFA),
             surfaceVariant = Color(0xFFEFE7DC),
             onSurface = Color(0xFF241B14),
-            onSurfaceVariant = Color(0xFF6B5B4E),
+            onSurfaceVariant = Color(0xFF5E5044),
             outline = Color(0xFFE3D7C8),
             error = Color(0xFFDC2626)
         )
@@ -280,7 +307,9 @@ private fun NoviaApp(
     initialBase: String,
     saveBase: (String) -> Unit,
     selectedTheme: String,
-    onThemeChange: (String) -> Unit
+    onThemeChange: (String) -> Unit,
+    channelNames: List<String>,
+    onSaveChannelNames: (List<String>) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -293,7 +322,7 @@ private fun NoviaApp(
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var health by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val names = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")
+    var lastCommandAt by remember { mutableLongStateOf(0L) }
 
     fun runTask(success: (JSONObject) -> Unit = {}) {
         scope.launch {
@@ -317,18 +346,24 @@ private fun NoviaApp(
         }
     }
 
+    // Background polling dengan jeda aman setelah perintah manual agar tidak race-condition
     LaunchedEffect(api) {
         while (true) {
-            if (!busy) {
+            val sinceLastCmd = System.currentTimeMillis() - lastCommandAt
+            if (!busy && sinceLastCmd > 1600L) {
                 runCatching {
                     val s = api.state()
-                    state = s
-                    health = runCatching { api.health() }.getOrNull()
-                    isConnected = true
-                    status = "Terhubung · ${s.optString("ip", base.removePrefix("http://"))}"
+                    if (System.currentTimeMillis() - lastCommandAt > 1600L) {
+                        state = s
+                        health = runCatching { api.health() }.getOrNull()
+                        isConnected = true
+                        status = "Terhubung · ${s.optString("ip", base.removePrefix("http://"))}"
+                    }
                 }.onFailure {
-                    isConnected = false
-                    status = "Offline · Lokal"
+                    if (System.currentTimeMillis() - lastCommandAt > 1600L) {
+                        isConnected = false
+                        status = "Offline · Lokal"
+                    }
                 }
             }
             delay(4000)
@@ -483,10 +518,12 @@ private fun NoviaApp(
                     0 -> HomePage(
                         state = state,
                         health = health,
-                        names = names,
+                        names = channelNames,
                         busy = busy,
                         onRelay = { ch, on ->
+                            if (busy) return@HomePage
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lastCommandAt = System.currentTimeMillis()
                             scope.launch {
                                 busy = true
                                 error = ""
@@ -499,25 +536,32 @@ private fun NoviaApp(
                                 } catch (e: Exception) {
                                     error = e.message ?: "Perintah gagal"
                                 } finally {
+                                    lastCommandAt = System.currentTimeMillis()
                                     busy = false
                                 }
                             }
                         },
                         onMode = { m ->
+                            if (busy) return@HomePage
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            lastCommandAt = System.currentTimeMillis()
                             scope.launch {
+                                busy = true
                                 try {
                                     api.mode(m)
                                     state = api.state()
                                 } catch (e: Exception) {
                                     error = e.message ?: "Gagal mengubah mode"
+                                } finally {
+                                    lastCommandAt = System.currentTimeMillis()
+                                    busy = false
                                 }
                             }
                         }
                     )
                     1 -> AutomationPage(
                         state = state,
-                        names = names,
+                        names = channelNames,
                         busy = busy,
                         api = api,
                         scope = scope,
@@ -539,6 +583,8 @@ private fun NoviaApp(
                         api = api,
                         selectedTheme = selectedTheme,
                         onThemeChange = onThemeChange,
+                        channelNames = channelNames,
+                        onSaveChannelNames = onSaveChannelNames,
                         onError = { error = it }
                     )
                 }
@@ -681,14 +727,15 @@ private fun HomePage(
 ) {
     val channels = state?.intArray("channels") ?: List(4) { 0 }
     val timers = state?.intArray("timers") ?: List(4) { 0 }
+    val usageSeconds = state?.intArray("usageSeconds") ?: List(4) { 0 }
     val activeCount = channels.count { it == 1 }
     val currentMode = state?.optString("mode", "MANUAL") ?: "MANUAL"
+    val timeSynced = state?.optBoolean("timeSynced", false) == true
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Hero Compact Banner + Mode Switch
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -724,7 +771,6 @@ private fun HomePage(
                                 )
                             }
 
-                            // Compact Mode Pill Switch
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -773,8 +819,8 @@ private fun HomePage(
                             )
                             MiniStatChip(
                                 modifier = Modifier.weight(1f),
-                                label = "SINYAL",
-                                value = "${health?.optInt("rssi", 0) ?: 0} dBm"
+                                label = "NTP / RSSI",
+                                value = "${if (timeSynced) "Sync" else "NoNTP"} · ${state?.optInt("rssi", health?.optInt("rssi", 0) ?: 0) ?: 0}dBm"
                             )
                         }
                     }
@@ -782,7 +828,6 @@ private fun HomePage(
             }
         }
 
-        // Grid 2x2 Relay Cards
         item {
             Text(
                 text = "PERANGKAT UTAMA",
@@ -797,7 +842,7 @@ private fun HomePage(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(186.dp),
+                    .height(194.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 userScrollEnabled = false
@@ -805,11 +850,13 @@ private fun HomePage(
                 items(names.size) { i ->
                     val isOn = channels[i] == 1
                     val timerSec = timers.getOrNull(i) ?: 0
+                    val usedSec = usageSeconds.getOrNull(i) ?: 0
                     SmoothRelayTile(
                         name = names[i],
                         channelIndex = i + 1,
                         isOn = isOn,
                         timerSeconds = timerSec,
+                        usageSeconds = usedSec,
                         enabled = !busy,
                         onToggle = { onRelay(i + 1, !isOn) }
                     )
@@ -817,7 +864,6 @@ private fun HomePage(
             }
         }
 
-        // Info Jaringan Compact
         item {
             PremiumCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -836,8 +882,8 @@ private fun HomePage(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 KeyValueRow("IP Perangkat", state?.optString("ip", "-") ?: "-")
-                KeyValueRow("Access Point", state?.optString("apSSID", "-") ?: "-")
-                KeyValueRow("Uptime", "${health?.optLong("uptimeSeconds", 0) ?: 0} dtk")
+                KeyValueRow("Access Point", "${state?.optString("apSSID", "-") ?: "-"} (${state?.optString("apIP", "192.168.4.1") ?: "-"})")
+                KeyValueRow("Uptime", formatDuration(health?.optLong("uptimeSeconds", 0) ?: 0))
             }
         }
     }
@@ -863,7 +909,6 @@ private fun MiniStatChip(
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -878,6 +923,7 @@ private fun SmoothRelayTile(
     channelIndex: Int,
     isOn: Boolean,
     timerSeconds: Int,
+    usageSeconds: Int,
     enabled: Boolean,
     onToggle: () -> Unit
 ) {
@@ -902,15 +948,21 @@ private fun SmoothRelayTile(
         label = "tileBorder"
     )
 
-    val deviceIcon = when (channelIndex) {
-        4 -> Icons.Outlined.AcUnit
+    val deviceIcon = when {
+        name.contains("kipas", true) || name.contains("ac", true) || channelIndex == 4 -> Icons.Outlined.AcUnit
         else -> Icons.Outlined.Lightbulb
+    }
+
+    val subStatus = when {
+        timerSeconds > 0 -> "Timer · ${formatDuration(timerSeconds.toLong())}"
+        usageSeconds > 0 -> "CH $channelIndex · ${formatDuration(usageSeconds.toLong())}"
+        else -> "CH $channelIndex · ${if (isOn) "Aktif" else "Siaga"}"
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(88.dp)
+            .height(92.dp)
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .clickable(
@@ -975,15 +1027,16 @@ private fun SmoothRelayTile(
                 Text(
                     text = name,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (timerSeconds > 0) "Timer: ${timerSeconds}d" else "CH $channelIndex · ${if (isOn) "Aktif" else "Siaga"}",
+                    text = subStatus,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1009,9 +1062,18 @@ private fun AutomationPage(
     val onList = state?.intArray("scheduleOn") ?: List(4) { 0 }
     val offList = state?.intArray("scheduleOff") ?: List(4) { 0 }
 
+    LaunchedEffect(state) {
+        if (state != null) {
+            enabled = enabledList[channel - 1]
+            onTime = minuteText(onList[channel - 1])
+            offTime = minuteText(offList[channel - 1])
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1032,12 +1094,17 @@ private fun AutomationPage(
         }
 
         PremiumCard {
-            Text("TIMER HITUNG MUNDUR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AccessTime, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("TIMER HITUNG MUNDUR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.height(6.dp))
             CompactTextField(
                 value = minutes,
                 onValueChange = { minutes = it.filter(Char::isDigit).take(4) },
-                label = "Durasi (menit, 0 = batal)"
+                label = "Durasi (menit, 0 = batal)",
+                keyboardType = KeyboardType.Number
             )
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1055,7 +1122,7 @@ private fun AutomationPage(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Sisa: ${state?.intArray("timers")?.getOrNull(channel - 1) ?: 0} detik",
+                    text = "Sisa: ${formatDuration((state?.intArray("timers")?.getOrNull(channel - 1) ?: 0).toLong())}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1168,8 +1235,10 @@ private fun WifiPage(
     var base by remember(initialBase) { mutableStateOf(initialBase) }
     var ssid by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var showWifiPass by remember { mutableStateOf(false) }
     var apSsid by remember { mutableStateOf("") }
     var apPass by remember { mutableStateOf("") }
+    var showApPass by remember { mutableStateOf(false) }
     var scan by remember { mutableStateOf("") }
     var info by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -1177,6 +1246,7 @@ private fun WifiPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1194,7 +1264,13 @@ private fun WifiPage(
             Spacer(Modifier.height(6.dp))
             CompactTextField(value = ssid, onValueChange = { ssid = it }, label = "Nama WiFi / SSID")
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = pass, onValueChange = { pass = it }, label = "Password Router")
+            CompactSecretField(
+                value = pass,
+                onValueChange = { pass = it },
+                label = "Password Router",
+                visible = showWifiPass,
+                onToggleVisible = { showWifiPass = !showWifiPass }
+            )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompactButton(
@@ -1267,7 +1343,13 @@ private fun WifiPage(
             Spacer(Modifier.height(6.dp))
             CompactTextField(value = apSsid, onValueChange = { apSsid = it }, label = "SSID Access Point Baru")
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = apPass, onValueChange = { apPass = it }, label = "Password AP (8–63 karakter)")
+            CompactSecretField(
+                value = apPass,
+                onValueChange = { apPass = it },
+                label = "Password AP (8–63 karakter)",
+                visible = showApPass,
+                onToggleVisible = { showApPass = !showApPass }
+            )
             Spacer(Modifier.height(8.dp))
             CompactButton(
                 text = "Simpan & Restart AP",
@@ -1292,6 +1374,8 @@ private fun SystemPage(
     api: NoviaApi,
     selectedTheme: String,
     onThemeChange: (String) -> Unit,
+    channelNames: List<String>,
+    onSaveChannelNames: (List<String>) -> Unit,
     onError: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1301,8 +1385,10 @@ private fun SystemPage(
     var templateId by remember { mutableStateOf("") }
     var templateName by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
+    var showToken by remember { mutableStateOf(false) }
     var blynk by remember { mutableStateOf<JSONObject?>(null) }
     var msg by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(api) {
         runCatching {
@@ -1319,6 +1405,7 @@ private fun SystemPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1365,6 +1452,20 @@ private fun SystemPage(
 
         PremiumCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("LABEL CHANNEL RELAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.weight(1f))
+                CompactOutlinedButton(text = "Ubah Nama", onClick = { showRenameDialog = true })
+            }
+            Spacer(Modifier.height(6.dp))
+            channelNames.forEachIndexed { idx, label ->
+                KeyValueRow("Channel ${idx + 1}", label)
+            }
+        }
+
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.DeveloperBoard, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("IDENTITAS & DIAGNOSTIK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -1389,7 +1490,7 @@ private fun SystemPage(
             KeyValueRow("IP Address", health?.optString("ip", "-") ?: "-")
             KeyValueRow("RSSI / Klien AP", "${health?.optInt("rssi", 0) ?: 0} dBm · ${health?.optInt("apClients", 0) ?: 0} klien")
             KeyValueRow("Free Heap", "${health?.optInt("freeHeap", 0) ?: 0} bytes")
-            KeyValueRow("Uptime", "${health?.optLong("uptimeSeconds", 0) ?: 0} detik")
+            KeyValueRow("Uptime", formatDuration(health?.optLong("uptimeSeconds", 0) ?: 0))
         }
 
         PremiumCard {
@@ -1409,7 +1510,13 @@ private fun SystemPage(
             Spacer(Modifier.height(6.dp))
             CompactTextField(value = templateName, onValueChange = { templateName = it }, label = "Template Name")
             Spacer(Modifier.height(6.dp))
-            CompactTextField(value = token, onValueChange = { token = it }, label = "Device Auth Token")
+            CompactSecretField(
+                value = token,
+                onValueChange = { token = it },
+                label = "Device Auth Token",
+                visible = showToken,
+                onToggleVisible = { showToken = !showToken }
+            )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompactButton(
@@ -1459,6 +1566,49 @@ private fun SystemPage(
             )
         }
     }
+
+    if (showRenameDialog) {
+        val draftNames = remember {
+            mutableStateListOf<String>().apply { addAll(channelNames) }
+        }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Ubah Nama Channel",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    draftNames.forEachIndexed { idx, value ->
+                        CompactTextField(
+                            value = value,
+                            onValueChange = { draftNames[idx] = it.take(24) },
+                            label = "Channel ${idx + 1}"
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                CompactButton(
+                    text = "Simpan",
+                    onClick = {
+                        onSaveChannelNames(draftNames.toList())
+                        showRenameDialog = false
+                        msg = "Label channel diperbarui"
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text("Batal", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1488,6 +1638,32 @@ private fun CompactTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(8.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CompactSecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
     modifier: Modifier = Modifier.fillMaxWidth()
 ) {
     OutlinedTextField(
@@ -1496,6 +1672,18 @@ private fun CompactTextField(
         singleLine = true,
         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = onToggleVisible, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (visible) "Sembunyikan" else "Tampilkan",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        },
         shape = RoundedCornerShape(8.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -1521,7 +1709,7 @@ private fun CompactButton(
             contentColor = MaterialTheme.colorScheme.onPrimary
         )
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        Text(text = text, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -1549,3 +1737,15 @@ private fun parseMinute(value: String): Int? = runCatching {
 }.getOrNull()
 
 private fun minuteText(value: Int): String = String.format(Locale.US, "%02d:%02d", value / 60, value % 60)
+
+private fun formatDuration(totalSeconds: Long): String {
+    if (totalSeconds <= 0L) return "0d"
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val s = totalSeconds % 60
+    return when {
+        h > 0 -> "${h}j ${m}m"
+        m > 0 -> "${m}m ${s}d"
+        else -> "${s}d"
+    }
+}
