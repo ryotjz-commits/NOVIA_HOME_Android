@@ -1,0 +1,10 @@
+# MERGE these entries into the existing Wrangler config; do not replace it.
+# Keep your existing name, main, compatibility_date, AUTH_DB binding and secrets.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "novia-home-automation"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[triggers]
+crons = ["* * * * *"]
