@@ -265,12 +265,12 @@ class MainActivity : ComponentActivity() {
 private fun buildDynamicTypography(scale: Float): Typography {
     fun s(baseSp: Float) = (baseSp * scale).sp
     return Typography(
-        headlineSmall = TextStyle(fontSize = s(15.5f), fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
-        titleLarge = TextStyle(fontSize = s(13.5f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
-        titleMedium = TextStyle(fontSize = s(12.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+        headlineSmall = TextStyle(fontSize = s(17.0f), fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
+        titleLarge = TextStyle(fontSize = s(15.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp),
+        titleMedium = TextStyle(fontSize = s(13.0f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
         titleSmall = TextStyle(fontSize = s(11.5f), fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = s(11.5f), fontWeight = FontWeight.Normal, lineHeight = s(15.5f)),
-        bodyMedium = TextStyle(fontSize = s(10.5f), fontWeight = FontWeight.Normal, lineHeight = s(14.5f)),
+        bodyLarge = TextStyle(fontSize = s(12.0f), fontWeight = FontWeight.Normal, lineHeight = s(15.5f)),
+        bodyMedium = TextStyle(fontSize = s(11.0f), fontWeight = FontWeight.Normal, lineHeight = s(14.5f)),
         bodySmall = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.Normal, lineHeight = s(13.5f)),
         labelLarge = TextStyle(fontSize = s(10.5f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.35.sp),
         labelMedium = TextStyle(fontSize = s(9.8f), fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
@@ -738,6 +738,7 @@ private fun CloudPage(
     val cloud = remember { NoviaCloudApi() }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var loggedIn by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var cloudStatus by remember { mutableStateOf("Belum terhubung ke Cloud") }
@@ -753,7 +754,7 @@ private fun CloudPage(
                 val pins = result.optJSONObject("channels")
                 channels = List(4) { index -> pins?.optInt("V$index", 0) == 1 }
                 deviceOnline = online
-                cloudStatus = if (online) "ESP32 online melalui Blynk" else "Worker terhubung, ESP32 offline"
+                cloudStatus = if (online) "ESP32 terhubung melalui Blynk" else "Cloud aktif · ESP32 sedang offline"
                 onConnection(online, cloudStatus, cloud.toDashboardState(result))
                 onError("")
             } catch (e: Exception) {
@@ -790,78 +791,212 @@ private fun CloudPage(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PremiumCard(highlighted = true) {
-            Text("NOVIA HOME CLOUD", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-            Text("API: ${NoviaCloudApi.DEFAULT_BASE_URL}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ConnectionBadge(connected = loggedIn && deviceOnline)
-                Spacer(Modifier.width(8.dp))
-                Text(cloudStatus, style = MaterialTheme.typography.bodySmall)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .imePadding().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Header follows the same compact relay-matrix language as the local dashboard.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Box(
+                Modifier.background(
+                    Brush.horizontalGradient(
+                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), Color.Transparent)
+                    )
+                ).padding(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.Cloud, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface)
+                            Text("REMOTE CONTROL", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        ConnectionBadge(connected = loggedIn && deviceOnline)
+                    }
+                    Text(
+                        if (loggedIn) cloudStatus else "Kendalikan perangkat dari mana saja dengan koneksi Cloud.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MiniStatChip(Modifier.weight(1f), "AKUN", if (loggedIn) "Aktif" else "Belum login")
+                        MiniStatChip(Modifier.weight(1f), "ESP32", if (deviceOnline) "Online" else "Offline")
+                        MiniStatChip(Modifier.weight(1f), "LINK", "HTTPS")
+                    }
+                }
             }
         }
+
         if (!loggedIn) {
             PremiumCard {
-                Text("Login Cloud", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(onClick = {
-                    scope.launch {
-                        loading = true
-                        try {
-                            cloud.login(username, password)
-                            prefs.edit().putString("session_token", cloud.sessionToken).apply()
-                            loggedIn = true
-                            password = ""
-                            refreshCloud()
-                        } catch (e: Exception) { onError(e.message ?: "Login gagal") }
-                        finally { loading = false }
-                    }
-                }, enabled = !loading && username.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (loading) "Memproses..." else "Masuk Cloud")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.DeveloperBoard, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Masuk ke Cloud", style = MaterialTheme.typography.titleMedium)
                 }
-                Text("Gunakan akun NOVIA HOME yang telah dibuat pada Worker. Jangan masukkan token Blynk di sini.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Gunakan akun NOVIA HOME yang sudah dibuat pada Worker. Token Blynk tidak diperlukan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = username, onValueChange = { username = it },
+                    label = { Text("Username") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)
+                )
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it },
+                    label = { Text("Password") }, singleLine = true,
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            loading = true
+                            try {
+                                cloud.login(username.trim(), password)
+                                prefs.edit().putString("session_token", cloud.sessionToken).apply()
+                                loggedIn = true
+                                password = ""
+                                refreshCloud()
+                            } catch (e: Exception) { onError(e.message ?: "Login gagal") }
+                            finally { loading = false }
+                        }
+                    },
+                    enabled = !loading && username.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(13.dp)
+                ) {
+                    if (loading) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(17.dp), strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (loading) "Menghubungkan..." else "Masuk Cloud")
+                }
             }
         } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("REMOTE RELAY MATRIX", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                            Text("${channels.count { it }} / 4 Aktif", style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        OutlinedButton(onClick = { refreshCloud() }, enabled = !loading,
+                            shape = RoundedCornerShape(11.dp)) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Refresh")
+                        }
+                    }
+                    // Reuse the exact relay tiles from the local page for a consistent experience.
+                    for (rowIndex in 0..1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            for (columnIndex in 0..1) {
+                                val index = rowIndex * 2 + columnIndex
+                                SmoothRelayTile(
+                                    name = channelNames.getOrNull(index) ?: "Relay ${index + 1}",
+                                    channelIndex = index + 1,
+                                    isOn = channels[index],
+                                    timerSeconds = 0,
+                                    usageSeconds = 0,
+                                    tileHeight = 94.dp,
+                                    enabled = !loading && deviceOnline,
+                                    onToggle = {
+                                        val nextValue = !channels[index]
+                                        scope.launch {
+                                            loading = true
+                                            try {
+                                                cloud.control(index, nextValue)
+                                                channels = channels.toMutableList().also { it[index] = nextValue }
+                                                refreshCloud()
+                                            } catch (e: Exception) { onError(e.message ?: "Kontrol Cloud gagal") }
+                                            finally { loading = false }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        if (deviceOnline) "Ketuk kartu relay untuk mengubah status perangkat."
+                        else "Relay terkunci sampai ESP32 kembali online.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             PremiumCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Kontrol perangkat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { refreshCloud() }, enabled = !loading) { Text("Refresh") }
+                    Icon(Icons.Outlined.Cloud, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("KONEKSI REMOTE", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary)
                 }
-                channelNames.forEachIndexed { index, name ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
-                            Text("Virtual pin V$index", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = channels[index], enabled = !loading && deviceOnline, onCheckedChange = { value ->
-                            scope.launch {
-                                loading = true
-                                try {
-                                    cloud.control(index, value)
-                                    channels = channels.toMutableList().also { it[index] = value }
-                                    refreshCloud()
-                                } catch (e: Exception) { onError(e.message ?: "Kontrol Cloud gagal") }
-                                finally { loading = false }
-                            }
-                        })
-                    }
-                }
-                Text("Kontrol Cloud dinonaktifkan saat ESP32 offline untuk mencegah status palsu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                KeyValueRow("Gateway", "Cloudflare Worker")
+                KeyValueRow("Transport", "HTTPS / Secure session")
+                KeyValueRow("Perangkat", if (deviceOnline) "ESP32 · Online" else "ESP32 · Offline")
+                KeyValueRow("Pembaruan", "Otomatis setiap 10 detik")
             }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    loading = true
-                    runCatching { cloud.logout() }
-                    cloud.sessionToken = ""
-                    prefs.edit().remove("session_token").apply()
-                    loggedIn = false
-                    channels = List(4) { false }
-                    onConnection(false, "Keluar dari Cloud", null)
-                    loading = false
-                }
-            }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Logout Cloud") }
+
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        runCatching { cloud.logout() }
+                        cloud.sessionToken = ""
+                        prefs.edit().remove("session_token").apply()
+                        loggedIn = false
+                        deviceOnline = false
+                        channels = List(4) { false }
+                        onConnection(false, "Keluar dari Cloud", null)
+                        loading = false
+                    }
+                },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Icon(Icons.Outlined.CloudOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Keluar dari Cloud")
+            }
         }
     }
 }
@@ -912,14 +1047,14 @@ private fun PremiumCard(
     )
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(15.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier
-                .padding(10.dp)
-                .animateContentSize(animationSpec = tween(200)),
+                .padding(13.dp)
+                .animateContentSize(animationSpec = tween(220)),
             content = content
         )
     }
