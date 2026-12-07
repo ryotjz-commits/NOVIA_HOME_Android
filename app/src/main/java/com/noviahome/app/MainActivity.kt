@@ -1247,8 +1247,7 @@ private fun WifiPage(
                                 if (arr == null || arr.length() == 0) append("Tidak ada jaringan ditemukan")
                                 else for (i in 0 until arr.length()) {
                                     val n = arr.getJSONObject(i)
-                                    append("${n.optString("ssid", "(hidden)")} · ${n.optInt("rssi")} dBm · CH ${n.optInt("channel")}
-")
+                                    appendLine("${n.optString("ssid", "(hidden)")} · ${n.optInt("rssi")} dBm · CH ${n.optInt("channel")}")
                                 }
                             }.trim()
                         } catch (e: Exception) {
