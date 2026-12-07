@@ -75,3 +75,23 @@ Proyek ini menyertakan workflow GitHub Actions di `.github/workflows/build-apk.y
 7. Ekstrak artifact ZIP dan instal `app-debug.apk` di HP. Android mungkin meminta izin instal aplikasi dari sumber tersebut.
 
 Catatan: ini menghasilkan APK debug untuk pengujian, bukan APK rilis bertanda tangan. Build cloud pertama tetap harus dijalankan untuk memastikan seluruh source berhasil dikompilasi.
+
+## Perubahan UI dan koneksi (drawer + remote endpoint)
+
+- Tombol hamburger di TopBar membuka drawer overlay dengan animasi horizontal, scrim redup, dan penutupan melalui sentuhan scrim atau tombol Back Android.
+- Menu dan daftar perangkat berada dalam drawer; pemilihan menu/perangkat otomatis menutup drawer.
+- Daftar perangkat, endpoint, pilihan perangkat aktif, dan API key disimpan melalui `UniversalRepository`. Preferensi universal memakai `EncryptedSharedPreferences` berbasis Android Keystore; data lama dimigrasikan dari preferensi biasa saat pertama dibuka.
+- Endpoint berupa IP/host lokal (contoh `192.168.4.1`, `192.168.1.20`) menggunakan HTTP. Domain publik otomatis menggunakan HTTPS. Domain publik dengan HTTP akan dinormalisasi ke HTTPS.
+- Setiap request membawa `Authorization: Bearer <API_KEY>` dan `X-API-Key: <API_KEY>` jika API Key diisi. Redirect HTTP tidak diikuti agar header rahasia tidak diteruskan ke host lain.
+
+### Peringatan keamanan remote yang wajib dibaca
+
+Salinan firmware pada `firmware-reference/` **belum mengimplementasikan validasi `Authorization` atau `X-API-Key`**. Firmware membatasi akses berdasarkan jaringan lokal, tetapi itu bukan autentikasi API. Karena itu, mengisi API Key di aplikasi saja tidak mengamankan ESP32: header tersebut baru berguna bila reverse proxy/API gateway atau firmware benar-benar memvalidasinya.
+
+Untuk akses jarak jauh, pilihan yang disarankan adalah Cloudflare Tunnel menuju jaringan rumah ditambah lapisan autentikasi. Cara paling sesuai dengan aplikasi saat ini adalah API gateway/Cloudflare Worker yang memvalidasi `X-API-Key` sebelum meneruskan request ke ESP32. Cloudflare Access Service Token secara langsung belum didukung oleh aplikasi ini karena aplikasi belum mengirim header `CF-Access-Client-Id` dan `CF-Access-Client-Secret`; dukungan itu perlu ditambahkan terpisah jika ingin memakai Service Auth Access. Jangan melakukan port-forward langsung ke web server ESP32 dan jangan menganggap DuckDNS/HTTPS saja sebagai autentikasi. Sertifikat HTTPS melindungi transport, bukan hak akses.
+
+Jika ingin autentikasi langsung di ESP32 tanpa gateway, firmware juga harus dimodifikasi: semua endpoint kontrol maupun konfigurasi harus memeriksa token sebelum menjalankan handler, token harus disimpan aman di NVS, dan request tanpa token/yang salah harus ditolak. Source Android ini tidak mengklaim firmware sudah melakukan hal tersebut.
+
+### Pengujian yang masih diperlukan
+
+Build APK perlu dijalankan melalui Android Studio atau workflow GitHub Actions. Setelah build, uji drawer di layar kecil dan besar, rotasi layar, tombol Back, tambah/edit/hapus perangkat, pergantian endpoint, sertifikat HTTPS valid, token salah (401/403), koneksi LAN, dan koneksi melalui gateway remote. Pengujian runtime ke ESP32 dan gateway belum dapat dilakukan hanya dari pemeriksaan source.
