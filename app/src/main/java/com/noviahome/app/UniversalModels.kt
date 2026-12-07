@@ -9,9 +9,13 @@ data class EspDevice(
     val id: String,
     val name: String,
     val baseUrl: String,
+    val apiKey: String = "",
     val protocol: String = "NOVIA_REST",
     val isDefault: Boolean = false
-)
+) {
+    val isRemoteHttps: Boolean
+        get() = baseUrl.trim().startsWith("https://", ignoreCase = true)
+}
 
 data class DashboardComponent(
     val id: String,
@@ -31,7 +35,14 @@ class UniversalRepository(private val context: Context) {
         val raw = prefs.getString("devices", null)
         if (raw.isNullOrBlank()) {
             val legacyBase = contextLegacyBase()
-            val first = EspDevice("novia-main", "NOVIA HOME", legacyBase, "NOVIA_REST", true)
+            val first = EspDevice(
+                id = "novia-main",
+                name = "NOVIA HOME",
+                baseUrl = legacyBase,
+                apiKey = "",
+                protocol = "NOVIA_REST",
+                isDefault = true
+            )
             saveDevices(listOf(first))
             return listOf(first)
         }
@@ -39,7 +50,14 @@ class UniversalRepository(private val context: Context) {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                EspDevice(o.optString("id"), o.optString("name"), o.optString("baseUrl"), o.optString("protocol", "NOVIA_REST"), o.optBoolean("isDefault"))
+                EspDevice(
+                    id = o.optString("id", UUID.randomUUID().toString()),
+                    name = o.optString("name", "NOVIA Device"),
+                    baseUrl = o.optString("baseUrl", "http://192.168.4.1"),
+                    apiKey = o.optString("apiKey", ""),
+                    protocol = o.optString("protocol", "NOVIA_REST"),
+                    isDefault = o.optBoolean("isDefault", false)
+                )
             }
         }.getOrDefault(emptyList())
     }
@@ -50,15 +68,43 @@ class UniversalRepository(private val context: Context) {
 
     fun saveDevices(items: List<EspDevice>) {
         val arr = JSONArray()
-        items.forEach { d -> arr.put(JSONObject().put("id", d.id).put("name", d.name).put("baseUrl", d.baseUrl).put("protocol", d.protocol).put("isDefault", d.isDefault)) }
+        items.forEach { d ->
+            arr.put(
+                JSONObject()
+                    .put("id", d.id)
+                    .put("name", d.name)
+                    .put("baseUrl", d.baseUrl.trim().trimEnd('/'))
+                    .put("apiKey", d.apiKey.trim())
+                    .put("protocol", d.protocol)
+                    .put("isDefault", d.isDefault)
+            )
+        }
         prefs.edit().putString("devices", arr.toString()).apply()
+    }
+
+    fun activeDeviceId(): String? = prefs.getString("active_device_id", null)
+    fun saveActiveDeviceId(id: String) {
+        prefs.edit().putString("active_device_id", id).apply()
+    }
+
+    fun isSidebarExpanded(): Boolean = prefs.getBoolean("sidebar_expanded", false)
+    fun saveSidebarExpanded(expanded: Boolean) {
+        prefs.edit().putBoolean("sidebar_expanded", expanded).apply()
     }
 
     fun components(deviceId: String): List<DashboardComponent> {
         val key = "components_$deviceId"
         val raw = prefs.getString(key, null)
         if (raw.isNullOrBlank()) {
-            val defaults = (1..4).mapIndexed { i, ch -> DashboardComponent(UUID.randomUUID().toString(), deviceId, listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")[i], "RELAY", ch) }
+            val defaults = (1..4).mapIndexed { i, ch ->
+                DashboardComponent(
+                    id = UUID.randomUUID().toString(),
+                    deviceId = deviceId,
+                    title = listOf("Lampu Depan", "Lampu Tengah", "Lampu Kamar", "Kipas Angin")[i],
+                    type = "RELAY",
+                    channel = ch
+                )
+            }
             saveComponents(deviceId, defaults)
             return defaults
         }
@@ -66,18 +112,46 @@ class UniversalRepository(private val context: Context) {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                DashboardComponent(o.optString("id"), deviceId, o.optString("title"), o.optString("type"), o.optInt("channel", 1), o.optString("unit"), o.optBoolean("enabled", true), o.optInt("size", 1))
+                DashboardComponent(
+                    id = o.optString("id"),
+                    deviceId = deviceId,
+                    title = o.optString("title"),
+                    type = o.optString("type"),
+                    channel = o.optInt("channel", 1),
+                    unit = o.optString("unit"),
+                    enabled = o.optBoolean("enabled", true),
+                    size = o.optInt("size", 1)
+                )
             }
         }.getOrDefault(emptyList())
     }
 
     fun saveComponents(deviceId: String, items: List<DashboardComponent>) {
         val arr = JSONArray()
-        items.forEach { c -> arr.put(JSONObject().put("id", c.id).put("title", c.title).put("type", c.type).put("channel", c.channel).put("unit", c.unit).put("enabled", c.enabled).put("size", c.size)) }
+        items.forEach { c ->
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("title", c.title)
+                    .put("type", c.type)
+                    .put("channel", c.channel)
+                    .put("unit", c.unit)
+                    .put("enabled", c.enabled)
+                    .put("size", c.size)
+            )
+        }
         prefs.edit().putString("components_$deviceId", arr.toString()).apply()
     }
 
-    fun theme(): String = prefs.getString("theme", null) ?: context.getSharedPreferences("novia", Context.MODE_PRIVATE).getString("theme", "Ocean Light") ?: "Ocean Light"
-    fun saveTheme(value: String) { prefs.edit().putString("theme", value).apply() }
-    fun saveLegacyBase(value: String) { prefs.edit().putString("legacy_base", value).apply() }
+    fun theme(): String = prefs.getString("theme", null)
+        ?: context.getSharedPreferences("novia", Context.MODE_PRIVATE).getString("theme", "Midnight")
+        ?: "Midnight"
+
+    fun saveTheme(value: String) {
+        prefs.edit().putString("theme", value).apply()
+    }
+
+    fun saveLegacyBase(value: String) {
+        prefs.edit().putString("legacy_base", value).apply()
+    }
 }
