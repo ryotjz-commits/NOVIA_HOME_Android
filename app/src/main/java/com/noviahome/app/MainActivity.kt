@@ -107,6 +107,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -197,6 +198,13 @@ class MainActivity : ComponentActivity() {
             var fontScale by remember { mutableFloatStateOf(savedFontScale) }
             var headerScale by remember { mutableFloatStateOf(savedHeaderScale) }
             var compactDensity by remember { mutableStateOf(savedCompactDensity) }
+            val customColors = remember {
+                mutableStateMapOf<String, String>().apply {
+                    listOf("primary", "secondary", "background", "surface", "text", "textSecondary").forEach { key ->
+                        prefs.getString("custom_color_$key", null)?.let { put(key, it) }
+                    }
+                }
+            }
             val channelNames = remember {
                 mutableStateListOf<String>().apply { addAll(initialNames) }
             }
@@ -204,7 +212,8 @@ class MainActivity : ComponentActivity() {
             NoviaTheme(
                 themeName = selectedTheme,
                 fontScale = fontScale,
-                headerScale = headerScale
+                headerScale = headerScale,
+                customColors = customColors
             ) {
                 NoviaApp(
                     initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
@@ -231,6 +240,22 @@ class MainActivity : ComponentActivity() {
                     onCompactDensityChange = {
                         compactDensity = it
                         prefs.edit().putBoolean("compact_density", it).apply()
+                    },
+                    customColors = customColors,
+                    onCustomColorChange = { key, value ->
+                        if (value.isBlank()) {
+                            customColors.remove(key)
+                            prefs.edit().remove("custom_color_$key").apply()
+                        } else if (parseHexColor(value) != null) {
+                            customColors[key] = value.uppercase(Locale.ROOT)
+                            prefs.edit().putString("custom_color_$key", value.uppercase(Locale.ROOT)).apply()
+                        }
+                    },
+                    onResetCustomColors = {
+                        customColors.clear()
+                        prefs.edit().also { editor ->
+                            listOf("primary", "secondary", "background", "surface", "text", "textSecondary").forEach { editor.remove("custom_color_$it") }
+                        }.apply()
                     },
                     channelNames = channelNames,
                     onCloudModeChange = { active ->
@@ -298,11 +323,19 @@ private fun buildDynamicTypography(bodyScale: Float, headerScale: Float): Typogr
     )
 }
 
+private fun parseHexColor(raw: String?): Color? {
+    if (raw.isNullOrBlank()) return null
+    val hex = raw.trim().removePrefix("#")
+    if (!hex.matches(Regex("[0-9A-Fa-f]{6}"))) return null
+    return runCatching { Color(android.graphics.Color.parseColor("#$hex")) }.getOrNull()
+}
+
 @Composable
 private fun NoviaTheme(
     themeName: String,
     fontScale: Float,
     headerScale: Float,
+    customColors: Map<String, String>,
     content: @Composable () -> Unit
 ) {
     val colors = when (themeName) {
@@ -367,8 +400,16 @@ private fun NoviaTheme(
             error = Color(0xFFFB7185)
         )
     }
+    val customizedColors = colors.copy(
+        primary = parseHexColor(customColors["primary"]) ?: colors.primary,
+        secondary = parseHexColor(customColors["secondary"]) ?: colors.secondary,
+        background = parseHexColor(customColors["background"]) ?: colors.background,
+        surface = parseHexColor(customColors["surface"]) ?: colors.surface,
+        onSurface = parseHexColor(customColors["text"]) ?: colors.onSurface,
+        onSurfaceVariant = parseHexColor(customColors["textSecondary"]) ?: colors.onSurfaceVariant
+    )
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = customizedColors,
         typography = remember(fontScale, headerScale) { buildDynamicTypography(fontScale, headerScale) },
         content = content
     )
@@ -400,6 +441,9 @@ private fun NoviaApp(
     onHeaderScaleChange: (Float) -> Unit,
     compactDensity: Boolean,
     onCompactDensityChange: (Boolean) -> Unit,
+    customColors: Map<String, String>,
+    onCustomColorChange: (String, String) -> Unit,
+    onResetCustomColors: () -> Unit,
     channelNames: List<String>,
     onCloudModeChange: (Boolean) -> Unit,
     onSaveChannelNames: (List<String>) -> Unit
@@ -720,7 +764,10 @@ private fun NoviaApp(
                             headerScale = headerScale,
                             onHeaderScaleChange = onHeaderScaleChange,
                             compactDensity = compactDensity,
-                            onCompactDensityChange = onCompactDensityChange
+                            onCompactDensityChange = onCompactDensityChange,
+                            customColors = customColors,
+                            onCustomColorChange = onCustomColorChange,
+                            onResetCustomColors = onResetCustomColors
                         )
                         NavRoute.SYSTEM -> SystemPage(
                             api = api,
@@ -1438,7 +1485,10 @@ private fun UiConfigPage(
     headerScale: Float,
     onHeaderScaleChange: (Float) -> Unit,
     compactDensity: Boolean,
-    onCompactDensityChange: (Boolean) -> Unit
+    onCompactDensityChange: (Boolean) -> Unit,
+    customColors: Map<String, String>,
+    onCustomColorChange: (String, String) -> Unit,
+    onResetCustomColors: () -> Unit
 ) {
     val themes = listOf("Midnight", "Slate", "Ocean Light", "Nature", "Champagne")
     val presets = listOf(
@@ -1579,6 +1629,62 @@ private fun UiConfigPage(
                 colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary))
             Text("Mengatur judul halaman dan judul kartu secara terpisah dari teks isi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Contoh header NOVIA HOME", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+        }
+
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("EDITOR WARNA KUSTOM", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            Text("Masukkan kode HEX 6 digit. Perubahan valid langsung diterapkan dan disimpan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val colorFields = listOf(
+                Triple("primary", "Aksen / tombol", "#2DD4BF"),
+                Triple("secondary", "Aksen sekunder", "#38BDF8"),
+                Triple("background", "Latar aplikasi", "#090E17"),
+                Triple("surface", "Kartu / panel", "#111827"),
+                Triple("text", "Teks utama", "#F1F5F9"),
+                Triple("textSecondary", "Teks sekunder", "#94A3B8")
+            )
+            colorFields.forEach { (key, label, hint) ->
+                var draftHex by remember(key, customColors[key]) { mutableStateOf(customColors[key].orEmpty()) }
+                OutlinedTextField(
+                    value = draftHex,
+                    onValueChange = { raw ->
+                        val cleaned = raw.trim().removePrefix("#").take(6)
+                        if (cleaned.matches(Regex("[0-9A-Fa-f]{0,6}"))) {
+                            draftHex = cleaned
+                            if (cleaned.isEmpty() || cleaned.length == 6) onCustomColorChange(key, cleaned)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(label) },
+                    placeholder = { Text(hint) },
+                    singleLine = true,
+                    leadingIcon = {
+                        val swatch = parseHexColor(customColors[key])
+                        Box(Modifier.size(18.dp).clip(CircleShape).background(swatch ?: MaterialTheme.colorScheme.primary))
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    colors = OutlinedTextFieldDefaults.colors()
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("PRATINJAU TEMA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Kontrol perangkat dan otomasi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = {}, enabled = false) { Text("Tombol aksen") }
+                }
+            }
+            OutlinedButton(onClick = onResetCustomColors, modifier = Modifier.fillMaxWidth()) {
+                Text("Pulihkan warna tema bawaan")
+            }
         }
 
         PremiumCard {
