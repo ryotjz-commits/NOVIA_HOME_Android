@@ -1583,6 +1583,205 @@ private fun AutomationPage(
     onRefresh: () -> Unit,
     onError: (String) -> Unit
 ) {
+    var cloudMode by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        PremiumCard {
+            Text("SUMBER OTOMASI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.FilterChip(
+                    selected = !cloudMode, onClick = { cloudMode = false },
+                    label = { Text("Lokal · ESP32") }, leadingIcon = { Icon(Icons.Outlined.Wifi, null) }
+                )
+                androidx.compose.material3.FilterChip(
+                    selected = cloudMode, onClick = { cloudMode = true },
+                    label = { Text("Cloud · Remote") }, leadingIcon = { Icon(Icons.Outlined.Cloud, null) }
+                )
+            }
+            Text(
+                if (cloudMode) "Otomasi disimpan di Cloud dan dijalankan oleh Worker meskipun aplikasi ditutup."
+                else "Otomasi dijalankan oleh ESP32 melalui koneksi lokal.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (cloudMode) CloudAutomationContent(names = names, onError = onError)
+        else LocalAutomationContent(state, names, busy, api, scope, onRefresh, onError)
+    }
+}
+
+@Composable
+private fun CloudAutomationContent(
+    names: List<String>,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember {
+        val masterKey = androidx.security.crypto.MasterKey.Builder(context)
+            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
+        androidx.security.crypto.EncryptedSharedPreferences.create(
+            context, "novia_cloud_secure", masterKey,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+    val cloud = remember { NoviaCloudApi() }
+    var channel by remember { mutableIntStateOf(1) }
+    var minutes by remember { mutableStateOf("30") }
+    var enabled by remember { mutableStateOf(false) }
+    var onTime by remember { mutableStateOf("07:00") }
+    var offTime by remember { mutableStateOf("22:00") }
+    var loading by remember { mutableStateOf(false) }
+    var timerSummary by remember { mutableStateOf("Belum ada timer Cloud") }
+    var scheduleSummary by remember { mutableStateOf("Belum ada jadwal Cloud") }
+    var cloudReady by remember { mutableStateOf(false) }
+    var scheduleConfigs by remember { mutableStateOf<Map<Int, Triple<Boolean, String, String>>>(emptyMap()) }
+
+    suspend fun loadCloudAutomation() {
+        val token = prefs.getString("session_token", "").orEmpty()
+        if (token.isBlank()) throw IllegalStateException("Login Cloud terlebih dahulu melalui menu Remote Cloud.")
+        cloud.sessionToken = token
+        cloud.me()
+        val timerResponse = cloud.timers()
+        val timerArray = timerResponse.optJSONArray("timers")
+        val timerItems = (0 until (timerArray?.length() ?: 0)).mapNotNull { i ->
+            timerArray?.optJSONObject(i)?.let { item ->
+                val ch = item.optInt("channel", -1) + 1
+                val deadline = item.optLong("deadline_at", 0L)
+                if (ch in 1..4) "CH $ch · ${names.getOrNull(ch - 1) ?: "Relay $ch"} · ${if (deadline > 0) "terjadwal" else ""}" else null
+            }
+        }
+        timerSummary = timerItems.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "Belum ada timer Cloud"
+
+        val scheduleResponse = cloud.schedules()
+        val scheduleArray = scheduleResponse.optJSONArray("schedules")
+        val configs = mutableMapOf<Int, Triple<Boolean, String, String>>()
+        val scheduleItems = (0 until (scheduleArray?.length() ?: 0)).mapNotNull { i ->
+            scheduleArray?.optJSONObject(i)?.let { item ->
+                val ch = item.optInt("channel", -1) + 1
+                if (ch in 1..4) {
+                    configs[ch] = Triple(item.optInt("enabled") == 1, item.optString("on_time", "07:00"), item.optString("off_time", "22:00"))
+                    "CH $ch · ${item.optString("on_time")} → ${item.optString("off_time")} · ${if (item.optInt("enabled") == 1) "Aktif" else "Nonaktif"}"
+                } else null
+            }
+        }
+        scheduleConfigs = configs
+        configs[channel]?.let { config -> enabled = config.first; onTime = config.second; offTime = config.third }
+        scheduleSummary = scheduleItems.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "Belum ada jadwal Cloud"
+        cloudReady = true
+    }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        runCatching { loadCloudAutomation() }.onFailure { onError(it.message ?: "Gagal memuat otomasi Cloud") }
+        loading = false
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Cloud, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(7.dp))
+                Text("CLOUD AUTOMATION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.weight(1f))
+                ConnectionBadge(cloudReady)
+            }
+            Text("Timer dan jadwal tersimpan di database Cloud, tidak bergantung pada aplikasi tetap terbuka.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ChannelPicker(channel, names) { selected ->
+                channel = selected
+                val config = scheduleConfigs[selected]
+                if (config != null) {
+                    enabled = config.first
+                    onTime = config.second
+                    offTime = config.third
+                } else {
+                    enabled = false
+                    onTime = "07:00"
+                    offTime = "22:00"
+                }
+            }
+        }
+
+        PremiumCard {
+            Text("TIMER HITUNG MUNDUR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            CompactTextField(
+                value = minutes, onValueChange = { minutes = it.filter(Char::isDigit).take(4) },
+                label = "Menit (0 = batalkan timer)", keyboardType = KeyboardType.Number
+            )
+            CompactButton(text = if (loading) "Memproses..." else "Simpan Timer Cloud", enabled = !loading) {
+                scope.launch {
+                    loading = true
+                    runCatching {
+                        val value = minutes.toIntOrNull() ?: 0
+                        require(value in 0..10080) { "Timer harus 0 sampai 10080 menit" }
+                        cloud.sessionToken = prefs.getString("session_token", "").orEmpty()
+                        cloud.timer(channel - 1, value)
+                        loadCloudAutomation()
+                    }.onFailure { onError(it.message ?: "Gagal menyimpan timer Cloud") }
+                    loading = false
+                }
+            }
+            Text(timerSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        PremiumCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("JADWAL HARIAN CLOUD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { enabled = it }, modifier = Modifier.scale(0.8f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                CompactTextField(value = onTime, onValueChange = { onTime = it }, label = "ON (HH:mm)", modifier = Modifier.weight(1f))
+                CompactTextField(value = offTime, onValueChange = { offTime = it }, label = "OFF (HH:mm)", modifier = Modifier.weight(1f))
+            }
+            Text("Berlaku setiap hari · zona waktu Asia/Jakarta", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CompactButton(text = if (loading) "Memproses..." else "Simpan Jadwal Cloud", enabled = !loading) {
+                scope.launch {
+                    loading = true
+                    runCatching {
+                        require(Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(onTime) && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(offTime)) { "Format waktu harus HH:mm" }
+                        require(onTime != offTime) { "Jam ON dan OFF harus berbeda" }
+                        cloud.sessionToken = prefs.getString("session_token", "").orEmpty()
+                        cloud.schedule(channel - 1, enabled, onTime, offTime, 127, names.getOrNull(channel - 1).orEmpty())
+                        loadCloudAutomation()
+                    }.onFailure { onError(it.message ?: "Gagal menyimpan jadwal Cloud") }
+                    loading = false
+                }
+            }
+            Text(scheduleSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        PremiumCard {
+            Text("STATUS EKSEKUSI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Worker memproses timer dan jadwal melalui Scheduled Trigger. Pastikan cron aktif dan binding D1 bernama DB tersedia.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = {
+                scope.launch {
+                    loading = true
+                    runCatching { loadCloudAutomation() }.onFailure { onError(it.message ?: "Refresh gagal") }
+                    loading = false
+                }
+            }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Refresh otomasi")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAutomationContent(
+    state: JSONObject?,
+    names: List<String>,
+    busy: Boolean,
+    api: NoviaApi,
+    scope: CoroutineScope,
+    onRefresh: () -> Unit,
+    onError: (String) -> Unit
+) {
     var channel by remember { mutableIntStateOf(1) }
     var minutes by remember { mutableStateOf("30") }
     var enabled by remember { mutableStateOf(false) }
