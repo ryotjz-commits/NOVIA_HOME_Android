@@ -552,7 +552,7 @@ private fun NoviaApp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -567,24 +567,24 @@ private fun NoviaApp(
                     Surface(
                         shape = RoundedCornerShape(15.dp),
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("N", color = MaterialTheme.colorScheme.onPrimary,
-                                fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                         Text(
-                            text = if (currentRoute == NavRoute.HOME) "NOVIA HOME" else "NOVIA ${currentRoute.title.uppercase()}",
+                            text = if (currentRoute == NavRoute.HOME) "Novia Home" else "NOVIA ${currentRoute.title.uppercase()}",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("SMART CONTROL", style = MaterialTheme.typography.labelSmall,
+                            Text("Smart Control", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.4.sp)
                             Spacer(Modifier.width(6.dp))
                             ConnectionBadge(connected = isConnected)
