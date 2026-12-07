@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -114,6 +115,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -173,6 +175,7 @@ class MainActivity : ComponentActivity() {
         bindToAvailableWifi()
 
         val prefs = getSharedPreferences("novia", Context.MODE_PRIVATE)
+        val universalRepository = UniversalRepository(this)
         val savedTheme = prefs.getString("theme", "Midnight") ?: "Midnight"
         val savedFontScale = (prefs.getFloat("font_scale", 0.90f)).coerceIn(0.80f, 1.15f)
         val savedCompactDensity = prefs.getBoolean("compact_density", true)
@@ -196,6 +199,7 @@ class MainActivity : ComponentActivity() {
                 NoviaApp(
                     initialBase = prefs.getString("base", "http://192.168.4.1") ?: "http://192.168.4.1",
                     saveBase = { prefs.edit().putString("base", it).apply() },
+                    repository = universalRepository,
                     selectedTheme = selectedTheme,
                     onThemeChange = {
                         selectedTheme = it
@@ -363,6 +367,7 @@ private enum class NavRoute(
 private fun NoviaApp(
     initialBase: String,
     saveBase: (String) -> Unit,
+    repository: UniversalRepository,
     selectedTheme: String,
     onThemeChange: (String) -> Unit,
     fontScale: Float,
@@ -374,8 +379,14 @@ private fun NoviaApp(
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    var base by remember { mutableStateOf(initialBase) }
-    var api by remember { mutableStateOf(NoviaApi(base)) }
+    var devices by remember { mutableStateOf(repository.devices()) }
+    var activeDevice by remember {
+        mutableStateOf(devices.firstOrNull { it.id == repository.activeDeviceId() }
+            ?: devices.firstOrNull() ?: EspDevice("novia-main", "NOVIA HOME", initialBase, isDefault = true))
+    }
+    var base by remember { mutableStateOf(activeDevice.baseUrl) }
+    var api by remember { mutableStateOf(NoviaApi(activeDevice.baseUrl, activeDevice.apiKey)) }
+    var isSidebarOpen by remember { mutableStateOf(false) }
     var currentRoute by remember { mutableStateOf(NavRoute.HOME) }
     var status by remember { mutableStateOf("Menghubungkan...") }
     var isConnected by remember { mutableStateOf(false) }
@@ -384,6 +395,23 @@ private fun NoviaApp(
     var health by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastCommandAt by remember { mutableLongStateOf(0L) }
+
+    fun activateDevice(device: EspDevice) {
+        activeDevice = device
+        base = device.baseUrl
+        api = NoviaApi(device.baseUrl, device.apiKey)
+        repository.saveActiveDeviceId(device.id)
+        isConnected = false
+        state = null
+        health = null
+        status = "Menghubungkan ke ${device.name}..."
+    }
+
+    fun persistDevices(updated: List<EspDevice>) {
+        devices = updated
+        repository.saveDevices(updated)
+        if (updated.none { it.id == activeDevice.id } && updated.isNotEmpty()) activateDevice(updated.first())
+    }
 
     fun runTask(success: (JSONObject) -> Unit = {}) {
         scope.launch {
@@ -394,11 +422,11 @@ private fun NoviaApp(
                 state = s
                 health = runCatching { api.health() }.getOrNull()
                 isConnected = true
-                status = "Terhubung · ${s.optString("ip", base.removePrefix("http://"))}"
+                status = "Terhubung · ${s.optString("ip", base.removePrefix("https://").removePrefix("http://"))}"
                 success(s)
             } catch (e: Exception) {
                 isConnected = false
-                status = "Offline · Lokal"
+                status = if (activeDevice.isRemoteHttps) "Offline · Remote HTTPS" else "Offline · Lokal"
                 error = e.message ?: "Gagal menghubungi ESP32"
             } finally {
                 delay(120)
@@ -417,12 +445,12 @@ private fun NoviaApp(
                         state = s
                         health = runCatching { api.health() }.getOrNull()
                         isConnected = true
-                        status = "Terhubung · ${s.optString("ip", base.removePrefix("http://"))}"
+                        status = "Terhubung · ${s.optString("ip", base.removePrefix("https://").removePrefix("http://"))}"
                     }
                 }.onFailure {
                     if (System.currentTimeMillis() - lastCommandAt > 1600L) {
                         isConnected = false
-                        status = "Offline · Lokal"
+                        status = if (activeDevice.isRemoteHttps) "Offline · Remote HTTPS" else "Offline · Lokal"
                     }
                 }
             }
@@ -471,6 +499,8 @@ private fun NoviaApp(
                         )
                     }
 
+                    SidebarToggleButton(isOpen = isSidebarOpen, onToggle = { isSidebarOpen = !isSidebarOpen })
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -514,36 +544,11 @@ private fun NoviaApp(
             }
         }
     ) { padding ->
-        Row(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
+        Box(
+            modifier = Modifier.padding(padding).fillMaxSize()
         ) {
-            // Sidebar Samping Permanen (Tanpa Bottom Tab)
-            LeftSidebarRail(
-                currentRoute = currentRoute,
-                isConnected = isConnected,
-                onSelectRoute = { target ->
-                    if (currentRoute != target) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentRoute = target
-                    }
-                }
-            )
-
-            HorizontalDivider(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(1.dp),
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-            )
-
-            // Area Konten Utama
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
+            // Area konten utama memenuhi layar; drawer tampil di atasnya.
+            Column(modifier = Modifier.fillMaxSize()) {
                 AnimatedVisibility(visible = error.isNotBlank()) {
                     Surface(
                         modifier = Modifier
@@ -648,10 +653,11 @@ private fun NoviaApp(
                         NavRoute.WIFI -> WifiPage(
                             api = api,
                             initialBase = base,
-                            onBase = {
-                                base = it
-                                api = NoviaApi(it)
-                                saveBase(it)
+                            onBase = { newBase ->
+                                val updatedDevice = activeDevice.copy(baseUrl = NoviaApi.normalizeBaseUrl(newBase))
+                                persistDevices(devices.map { if (it.id == activeDevice.id) updatedDevice else it })
+                                activateDevice(updatedDevice)
+                                saveBase(updatedDevice.baseUrl)
                                 runTask()
                             },
                             onError = { error = it }
@@ -673,116 +679,29 @@ private fun NoviaApp(
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun LeftSidebarRail(
-    currentRoute: NavRoute,
-    isConnected: Boolean,
-    onSelectRoute: (NavRoute) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(86.dp)
-            .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
-            .padding(horizontal = 6.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            NavRoute.entries.forEach { route ->
-                val active = route == currentRoute
-                val bgColor by animateColorAsState(
-                    targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "sideBg"
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                    else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "sideBorder"
-                )
-                val tint by animateColorAsState(
-                    targetValue = if (active) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "sideTint"
-                )
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onSelectRoute(route) },
-                    shape = RoundedCornerShape(9.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.dp, borderColor)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 7.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Icon(
-                            imageVector = route.icon,
-                            contentDescription = route.title,
-                            tint = tint,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = route.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = route.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // Indikator Ringkas di Bawah Sidebar
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            BackHandler(enabled = isSidebarOpen) { isSidebarOpen = false }
+            if (isSidebarOpen) {
                 Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isConnected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = if (isConnected) "LINK OK" else "LOCAL",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f))
+                        .clickable { isSidebarOpen = false }.zIndex(1f)
                 )
             }
+            ResponsiveNavigationSidebar(
+                isOpen = isSidebarOpen,
+                routes = NavRoute.entries.map { Triple(it.name, it.title, it.icon) },
+                activeRouteKey = currentRoute.name,
+                devices = devices,
+                activeDevice = activeDevice,
+                isConnected = isConnected,
+                onSelectRoute = { key ->
+                    NavRoute.entries.firstOrNull { it.name == key }?.let { currentRoute = it }
+                },
+                onSelectDevice = { activateDevice(it) },
+                onSaveDevices = { persistDevices(it) },
+                onCloseSidebar = { isSidebarOpen = false },
+                modifier = Modifier.align(Alignment.TopStart).zIndex(2f)
+            )
         }
     }
 }
